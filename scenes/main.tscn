@@ -1,0 +1,405 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/world_generator.gd" id="1_world"]
+[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="2_player"]
+[ext_resource type="PackedScene" path="res://scenes/cooking_station.tscn" id="3_station"]
+[ext_resource type="Script" path="res://scripts/ui/hud_manager.gd" id="4_hud"]
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_world")
+
+[node name="Player" parent="." instance=ExtResource("2_player")]
+transform = Transform3D(-1, 0, -8.74228e-08, 0, 1, 0, 8.74228e-08, 0, -1, 0, 0.05, -1.65)
+
+[node name="CookingStation" parent="." instance=ExtResource("3_station")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.2)
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("4_hud")
+
+[node name="TopBar" type="HBoxContainer" parent="HUD"]
+anchors_preset = 10
+anchor_right = 1.0
+offset_left = 30.0
+offset_top = 18.0
+offset_right = -30.0
+offset_bottom = 58.0
+
+[node name="MoneyLabel" type="Label" parent="HUD/TopBar"]
+layout_mode = 2
+text = "💰 Kasa: $50.00"
+
+[node name="ControlSpacer1" type="Control" parent="HUD/TopBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ModifierLabel" type="Label" parent="HUD/TopBar"]
+layout_mode = 2
+text = "☀️ Güneşli Festival"
+
+[node name="ControlSpacer2" type="Control" parent="HUD/TopBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="TimeLabel" type="Label" parent="HUD/TopBar"]
+layout_mode = 2
+text = "🕒 Kapanışa: 02:00"
+
+[node name="StationUI" type="Control" parent="HUD"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="CookingPanel" type="PanelContainer" parent="HUD/StationUI"]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 56.0
+offset_right = 470.0
+offset_bottom = 154.0
+mouse_filter = 2
+
+[node name="VBox" type="VBoxContainer" parent="HUD/StationUI/CookingPanel"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="OrderTicketLabel" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.92, 0.55, 1)
+theme_override_font_sizes/font_size = 13
+text = "📋 Sipariş Bekleniyor..."
+
+[node name="StatusLabel" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Izgara Boş"
+
+[node name="DonenessBar" type="ProgressBar" parent="HUD/StationUI/CookingPanel/VBox"]
+layout_mode = 2
+mouse_filter = 2
+max_value = 200.0
+step = 1.0
+
+[node name="RecipeLabel" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "Ekmek: Yok"
+
+[node name="Actions" type="HBoxContainer" parent="HUD/StationUI"]
+visible = false
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -560.0
+offset_top = -90.0
+offset_right = 560.0
+offset_bottom = -30.0
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="BtnSausage" type="Button" parent="HUD/StationUI/Actions"]
+layout_mode = 2
+text = "🥩 Sosis Koy"
+
+[node name="BtnBun" type="Button" parent="HUD/StationUI/Actions"]
+layout_mode = 2
+text = "🥖 Klasik Ekmek"
+
+[node name="BtnSesameBun" type="Button" parent="HUD/StationUI/Actions"]
+visible = false
+layout_mode = 2
+text = "🥯 Susamlı Ekmek"
+
+[node name="BtnMustard" type="Button" parent="HUD/StationUI/Actions"]
+layout_mode = 2
+text = "🟡 Hardal"
+
+[node name="BtnKetchup" type="Button" parent="HUD/StationUI/Actions"]
+layout_mode = 2
+text = "🔴 Ketçap"
+
+[node name="BtnMayo" type="Button" parent="HUD/StationUI/Actions"]
+visible = false
+layout_mode = 2
+text = "⚪ Mayonez"
+
+[node name="BtnBBQ" type="Button" parent="HUD/StationUI/Actions"]
+visible = false
+layout_mode = 2
+text = "🟤 BBQ Sos"
+
+[node name="BtnPickles" type="Button" parent="HUD/StationUI/Actions"]
+layout_mode = 2
+text = "🥒 Turşu"
+
+[node name="BtnOnion" type="Button" parent="HUD/StationUI/Actions"]
+visible = false
+layout_mode = 2
+text = "🧅 Karamelize Soğan"
+
+[node name="BtnServe" type="Button" parent="HUD/StationUI/Actions"]
+layout_mode = 2
+text = "🛎️ Servis Et"
+
+[node name="BtnExit" type="Button" parent="HUD/StationUI/Actions"]
+layout_mode = 2
+text = "↩️ Çık [ESC]"
+
+[node name="DaySummaryPanel" type="Panel" parent="HUD"]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -280.0
+offset_top = -250.0
+offset_right = 280.0
+offset_bottom = 250.0
+
+[node name="VBox" type="VBoxContainer" parent="HUD/DaySummaryPanel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = 18.0
+offset_right = -20.0
+offset_bottom = -18.0
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="HUD/DaySummaryPanel/VBox"]
+layout_mode = 2
+text = "GÜN SONU DEFTERİ"
+horizontal_alignment = 1
+
+[node name="Stats" type="Label" parent="HUD/DaySummaryPanel/VBox"]
+layout_mode = 2
+text = "İstatistikler..."
+horizontal_alignment = 1
+
+[node name="UpgradeButtons" type="VBoxContainer" parent="HUD/DaySummaryPanel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 5
+
+[node name="BtnUpgradeGrill" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
+layout_mode = 2
+text = "Çiftli Izgara Kapasitesi ($75)"
+
+[node name="BtnUpgradeHeat" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
+layout_mode = 2
+text = "Yüksek İletken Plaka +30% Hız ($120)"
+
+[node name="BtnUpgradeErgo" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
+layout_mode = 2
+text = "Ergonomik Sos Şişeleri ($90)"
+
+[node name="BtnUpgradeGourmet" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
+layout_mode = 2
+text = "Gurme Malzeme Paketi ($65)"
+
+[node name="BtnUpgradeLanterns" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
+layout_mode = 2
+text = "Peri Led Lambalar - Dekor ($85)"
+
+[node name="BtnUpgradeAwning" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
+layout_mode = 2
+text = "Nane Yeşili Tente Deseni ($40)"
+
+[node name="BtnUpgradeWood" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
+layout_mode = 2
+text = "Koyu Ceviz Tezgah Kaplaması ($60)"
+
+[node name="BtnNextDay" type="Button" parent="HUD/DaySummaryPanel/VBox"]
+layout_mode = 2
+text = "☀️ Ertesi Sabah Dükkanı Aç"
+
+[node name="MainMenuPanel" type="Panel" parent="HUD"]
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -460.0
+offset_top = -84.0
+offset_right = 460.0
+offset_bottom = -16.0
+
+[node name="VBox" type="HBoxContainer" parent="HUD/MainMenuPanel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = 10.0
+offset_right = -20.0
+offset_bottom = -10.0
+theme_override_constants/separation = 14
+alignment = 1
+
+[node name="Title" type="Label" parent="HUD/MainMenuPanel/VBox"]
+layout_mode = 2
+text = "🌭 STREET CHEF: Cozy Cart"
+vertical_alignment = 1
+
+[node name="Subtitle" type="Label" parent="HUD/MainMenuPanel/VBox"]
+visible = false
+layout_mode = 2
+text = "Sıfır Stres Sokak Lezzetleri"
+
+[node name="BtnContinue" type="Button" parent="HUD/MainMenuPanel/VBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "▶️ Devam Et"
+
+[node name="BtnNewGame" type="Button" parent="HUD/MainMenuPanel/VBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "✨ Yeni Oyun"
+
+[node name="BtnOptions" type="Button" parent="HUD/MainMenuPanel/VBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "⚙️ Ayarlar"
+
+[node name="BtnQuit" type="Button" parent="HUD/MainMenuPanel/VBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "🚪 Çıkış"
+
+[node name="PauseMenuPanel" type="Panel" parent="HUD"]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -190.0
+offset_top = -140.0
+offset_right = 190.0
+offset_bottom = 140.0
+
+[node name="VBox" type="VBoxContainer" parent="HUD/PauseMenuPanel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = 20.0
+offset_right = -24.0
+offset_bottom = -20.0
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="Title" type="Label" parent="HUD/PauseMenuPanel/VBox"]
+layout_mode = 2
+text = "⏸️ OYUN DURAKLATILDI"
+horizontal_alignment = 1
+
+[node name="BtnResume" type="Button" parent="HUD/PauseMenuPanel/VBox"]
+layout_mode = 2
+text = "▶️ Oyuna Dön [ESC]"
+
+[node name="BtnPauseOptions" type="Button" parent="HUD/PauseMenuPanel/VBox"]
+layout_mode = 2
+text = "⚙️ Ses ve Kontroller"
+
+[node name="BtnMainMenu" type="Button" parent="HUD/PauseMenuPanel/VBox"]
+layout_mode = 2
+text = "🏠 Ana Menüye Dön"
+
+[node name="OptionsPanel" type="Panel" parent="HUD"]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -210.0
+offset_top = -160.0
+offset_right = 210.0
+offset_bottom = 160.0
+
+[node name="VBox" type="VBoxContainer" parent="HUD/OptionsPanel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = 20.0
+offset_right = -24.0
+offset_bottom = -20.0
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="Title" type="Label" parent="HUD/OptionsPanel/VBox"]
+layout_mode = 2
+text = "⚙️ AYARLAR"
+horizontal_alignment = 1
+
+[node name="LblMusic" type="Label" parent="HUD/OptionsPanel/VBox"]
+layout_mode = 2
+text = "Lo-Fi Müzik Sesi"
+
+[node name="MusicSlider" type="HSlider" parent="HUD/OptionsPanel/VBox"]
+layout_mode = 2
+value = 80.0
+
+[node name="LblSFX" type="Label" parent="HUD/OptionsPanel/VBox"]
+layout_mode = 2
+text = "ASMR & Efekt Sesi"
+
+[node name="SFXSlider" type="HSlider" parent="HUD/OptionsPanel/VBox"]
+layout_mode = 2
+value = 90.0
+
+[node name="LblSens" type="Label" parent="HUD/OptionsPanel/VBox"]
+layout_mode = 2
+text = "Fare Hassasiyeti"
+
+[node name="SensSlider" type="HSlider" parent="HUD/OptionsPanel/VBox"]
+layout_mode = 2
+min_value = 25.0
+max_value = 200.0
+value = 100.0
+
+[node name="BtnCloseOptions" type="Button" parent="HUD/OptionsPanel/VBox"]
+layout_mode = 2
+text = "✓ Tamam"
+
+[connection signal="pressed" from="HUD/StationUI/Actions/BtnSausage" to="HUD" method="_on_btn_place_sausage_pressed"]
+[connection signal="pressed" from="HUD/StationUI/Actions/BtnBun" to="HUD" method="_on_btn_take_bun_pressed"]
+[connection signal="pressed" from="HUD/StationUI/Actions/BtnSesameBun" to="HUD" method="_on_btn_sesame_bun_pressed"]
+[connection signal="pressed" from="HUD/StationUI/Actions/BtnMustard" to="HUD" method="_on_btn_add_mustard_pressed"]
+[connection signal="pressed" from="HUD/StationUI/Actions/BtnKetchup" to="HUD" method="_on_btn_add_ketchup_pressed"]
+[connection signal="pressed" from="HUD/StationUI/Actions/BtnMayo" to="HUD" method="_on_btn_add_mayo_pressed"]
+[connection signal="pressed" from="HUD/StationUI/Actions/BtnBBQ" to="HUD" method="_on_btn_add_bbq_pressed"]
+[connection signal="pressed" from="HUD/StationUI/Actions/BtnPickles" to="HUD" method="_on_btn_add_pickles_pressed"]
+[connection signal="pressed" from="HUD/StationUI/Actions/BtnOnion" to="HUD" method="_on_btn_add_onion_pressed"]
+[connection signal="pressed" from="HUD/StationUI/Actions/BtnServe" to="HUD" method="_on_btn_serve_pressed"]
+[connection signal="pressed" from="HUD/StationUI/Actions/BtnExit" to="HUD" method="_on_btn_exit_station_pressed"]
+[connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeGrill" to="HUD" method="_on_btn_upgrade_grill_pressed"]
+[connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeHeat" to="HUD" method="_on_btn_upgrade_heat_pressed"]
+[connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeErgo" to="HUD" method="_on_btn_upgrade_ergo_pressed"]
+[connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeGourmet" to="HUD" method="_on_btn_upgrade_gourmet_pressed"]
+[connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeLanterns" to="HUD" method="_on_btn_upgrade_lanterns_pressed"]
+[connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeAwning" to="HUD" method="_on_btn_upgrade_awning_pressed"]
+[connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeWood" to="HUD" method="_on_btn_upgrade_wood_pressed"]
+[connection signal="pressed" from="HUD/DaySummaryPanel/VBox/BtnNextDay" to="HUD" method="_on_btn_next_day_pressed"]
+[connection signal="pressed" from="HUD/MainMenuPanel/VBox/BtnContinue" to="HUD" method="_on_btn_continue_pressed"]
+[connection signal="pressed" from="HUD/MainMenuPanel/VBox/BtnNewGame" to="HUD" method="_on_btn_new_game_pressed"]
+[connection signal="pressed" from="HUD/MainMenuPanel/VBox/BtnOptions" to="HUD" method="_on_btn_options_pressed"]
+[connection signal="pressed" from="HUD/MainMenuPanel/VBox/BtnQuit" to="HUD" method="_on_btn_quit_pressed"]
+[connection signal="pressed" from="HUD/PauseMenuPanel/VBox/BtnResume" to="HUD" method="_on_btn_resume_pressed"]
+[connection signal="pressed" from="HUD/PauseMenuPanel/VBox/BtnPauseOptions" to="HUD" method="_on_btn_options_pressed"]
+[connection signal="pressed" from="HUD/PauseMenuPanel/VBox/BtnMainMenu" to="HUD" method="_on_btn_main_menu_pressed"]
+[connection signal="value_changed" from="HUD/OptionsPanel/VBox/MusicSlider" to="HUD" method="_on_music_slider_changed"]
+[connection signal="value_changed" from="HUD/OptionsPanel/VBox/SFXSlider" to="HUD" method="_on_sfx_slider_changed"]
+[connection signal="value_changed" from="HUD/OptionsPanel/VBox/SensSlider" to="HUD" method="_on_sens_slider_changed"]
+[connection signal="pressed" from="HUD/OptionsPanel/VBox/BtnCloseOptions" to="HUD" method="_on_btn_close_options_pressed"]
