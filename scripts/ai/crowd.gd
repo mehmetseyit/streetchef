@@ -4,6 +4,8 @@ extends Node3D
 
 const Person = preload("res://scripts/ai/person.gd")
 const Party = preload("res://scripts/ai/party.gd")
+const Ground = preload("res://scripts/ai/ground.gd")
+const Steering = preload("res://scripts/ai/steering.gd")
 const Social = preload("res://scripts/ai/social.gd")
 const Places = preload("res://scripts/world/places.gd")
 const Builder = preload("res://scripts/world/person_builder.gd")
@@ -11,16 +13,18 @@ const GameData = preload("res://scripts/core/game_data.gd")
 
 const COUNTER := [Vector3(0.98, 0, 1.72), Vector3(0.17, 0, 1.72), Vector3(-0.64, 0, 1.72)] ## left to right as the chef sees them
 const COUNTER_ORDER := [1, 0, 2]
-const COMPANION_SPOTS := [Vector3(0.40, 0, 0.66), Vector3(-0.02, 0, 0.92)] ## behind the leader at the counter
-const QUEUE_START := 3.45
-const QUEUE_STEP := 0.80
-const STROLLERS := [12, 20, 20, 18]          ## passers-by on the street, per part of the day
+const COMPANION_STEP := 0.82                ## a friend waits this far behind the one who orders
+const QUEUE_START := 3.75
+const QUEUE_STEP := 0.95
+const STROLLERS := [12, 18, 18, 16]         ## passers-by on the street, per part of the day
 const ARRIVAL_SECONDS := [23.0, 13.0, 18.0, 17.0] ## between parties
 const QUEUE_LIMIT := [2, 4, 3, 3]           ## parties who will wait behind the counter
 const SOLO_SHARE := [0.66, 0.60, 0.46, 0.50]
 const EAT_HERE := 0.8                       ## the rest take their food along
 const COBBLES := Rect2(-4.8, 3.4, 10.8, 9.0)
-const PERSONAL_SPACE := 0.55
+const TABLE_ROOM := 1.2                     ## passers-by keep this far from the middle of a table
+const DOOR_SECONDS := 0.9                   ## between two people using the same door
+const TOGETHER_UNTIL := 2.4                 ## metres before the goal where friends part to their own places
 
 var people: Array = []
 var parties: Array = []
@@ -28,8 +32,11 @@ var queue: Array = []                       ## parties
 var counter: Array = [null, null, null]     ## parties
 var spots: Array = Places.spots()
 var social: RefCounted = Social.new(self)
+var ground: RefCounted = Ground.new()
+var steering: RefCounted = Steering.new(self)
+var clock: float = 0.0
+var door_free_at: Dictionary = {}
 var next_arrival: float = 0.0
-var _map: RID
 
 func _ready() -> void:
 	GameManager.item_served.connect(_on_item_served)
@@ -49,15 +56,30 @@ func build_navigation(world: Node3D) -> void:
 	nav_mesh.filter_baking_aabb = AABB(Vector3(-13, -0.5, -13.5), Vector3(28, 2.6, 33))
 	var source := NavigationMeshSourceGeometryData3D.new()
 	NavigationServer3D.parse_source_geometry_data(nav_mesh, source, world)
+	# Keep clear of the people around the tables, too
+	for area: Rect2 in Places.CLOSED:
+		source.add_projected_obstruction(PackedVector3Array([Vector3(area.position.x, 0, area.position.y), Vector3(area.end.x, 0, area.position.y), Vector3(area.end.x, 0, area.end.y), Vector3(area.position.x, 0, area.end.y)]), -0.5, 2.0, true)
+	for table: Vector3 in Places.TABLES:
+		var ring := PackedVector3Array()
+		for i in 12:
+			ring.append(table + Vector3(sin(TAU * i / 12.0), 0, cos(TAU * i / 12.0)) * TABLE_ROOM)
+		source.add_projected_obstruction(ring, -0.5, 2.0, true)
 	NavigationServer3D.bake_from_source_geometry_data(nav_mesh, source)
-	var region := NavigationRegion3D.new()
-	region.navigation_mesh = nav_mesh
-	add_child(region)
-	_map = get_world_3d().navigation_map
-	# The first people are placed right away, so the map has to be ready now rather than a few frames later.
-	NavigationServer3D.region_set_use_async_iterations(region.get_rid(), false)
-	NavigationServer3D.map_set_use_async_iterations(_map, false)
-	NavigationServer3D.map_force_update(_map)
+	ground.build(nav_mesh, Rect2(-13, -13.5, 28, 33), COUNTER[1])
+	_measure_sights()
+
+## How many can stand side by side at each window, and where.
+func _measure_sights() -> void:
+	for spot in spots:
+		if spot["kind"] == "sight":
+			var yaw: float = spot["yaw"]
+			var along := Vector3(cos(yaw), 0, -sin(yaw))
+			spot["center"] = on_street(spot["center"])
+			spot["offsets"] = [0.0]
+			for offset: float in [0.7, -0.7]:
+				if ground.sees(spot["center"], spot["center"] + along * offset):
+					spot["offsets"].append(offset)
+			spot["room"] = spot["offsets"].size()
 
 ## Clears the street and fills it for the current part of the day.
 func restart() -> void:
@@ -70,13 +92,18 @@ func restart() -> void:
 	for spot in spots:
 		spot["busy"] = false
 	next_arrival = 25.0 if GameManager.total_customers_served == 0 else 5.0 # a new player meets one customer first
+	door_free_at.clear()
 	while people.size() < STROLLERS[GameManager.day_part]:
 		var party := _new_party()
-		var sight: Array = Places.SIGHTS.pick_random()
-		for p in party.members:
-			p.position = _on_street(sight[0] + Vector3(randf_range(-0.8, 0.8), 0, randf_range(-0.8, 0.8)))
+		var start := _free_place(Vector3(0.5, 0, 8.0), 9.0)
+		for i in party.size():
+			var p: Node3D = party.members[i]
+			p.position = on_street(start + Vector3(sin(TAU * i / party.size()), 0, cos(TAU * i / party.size())) * (0.5 if party.size() > 1 else 0.0))
 			p.path.clear()
+			p.waiting = 0.0
+			p.visible = true
 			p.indoors = false
+		party.errands.append(1)
 		_next_errand(party)
 	add_customer("backpacker" if GameManager.total_customers_served == 0 else "")
 	for p in people:
@@ -91,8 +118,10 @@ func _on_state_changed(state: GameManager.GameState) -> void:
 			p.position = p.path[-1]
 			p.rotation.y = PI
 			p.indoors = false
+			p.waiting = 0.0
+			p.visible = true
 			p.path_index = p.path.size()
-			p.on_arrive.call()
+			p.arrive()
 
 # --- who comes ------------------------------------------------------------------------------
 func _pick_archetype() -> String:
@@ -105,7 +134,8 @@ func _pick_archetype() -> String:
 func _pick_door() -> Dictionary:
 	var weights := {}
 	for i in Places.DOORS.size():
-		weights[str(i)] = Places.DOORS[i]["busy"][GameManager.day_part]
+		var leaving: int = parties.filter(func(q: RefCounted) -> bool: return q.door == Places.DOORS[i]).size()
+		weights[str(i)] = Places.DOORS[i]["busy"][GameManager.day_part] / (1.0 + 4.0 * leaving) # nobody likes a crowded door
 	return Places.DOORS[int(GameData.weighted(weights))]
 
 ## A person or a group stepping out of one of the doors. id: a person type, a group type or "" for anyone.
@@ -139,30 +169,31 @@ func _new_party(id: String = "") -> RefCounted:
 		var type := who.get_slice(":", 0)
 		var p := Person.create(self, type, GameData.table("people")[type], who.get_slice(":", 1) if who.contains(":") else "", uniform)
 		p.party = party
-		var step := Vector3(randf_range(-0.25, 0.25), 0, randf_range(-0.25, 0.25)) if cast.size() > 1 else Vector3.ZERO
-		p.position = door["inside"] + step
-		p.path = [door["outside"] + step * 0.5]
+		p.position = _door_point(door, "inside", 1.0)
+		p.path = [_door_point(door, "outside", 1.0)]
+		p.waiting = _door_turn(door) # one after the other
+		p.visible = false
 		party.members.append(p)
 		party.food.append([])
 		people.append(p)
 	var pace: float = party.members.map(func(p: Node3D) -> float: return p.speed).min()
 	for p in party.members:
-		p.speed = pace
+		p.speed = pace * (1.0 - 0.05 * (party.size() - 1)) # the bigger the group, the slower
 	parties.append(party)
 	return party
 
 func _new_strollers() -> RefCounted:
 	var party := _new_party()
 	for i in randi_range(1, 3):
-		party.errands.append(Places.SIGHTS.pick_random())
+		party.errands.append(1)
 	return party
 
 func add_customer(id: String = "") -> void:
 	var party := _new_party(id)
 	party.state = "queue"
 	queue.append(party)
-	if party.companions().is_empty() and party.size() > 1:
-		_send_to_spot(party, party.members.slice(1))
+	if party.size() > party.companions().size() + 1:
+		_send_to_spot(party, party.members.slice(1 + party.companions().size()))
 	_advance_queue()
 
 func order_for(info: Dictionary) -> Dictionary:
@@ -182,9 +213,27 @@ func order_for(info: Dictionary) -> Dictionary:
 	return item
 
 # --- walking orders -------------------------------------------------------------------------
-func _on_street(pos: Vector3) -> Vector3:
-	var point := NavigationServer3D.map_get_closest_point(_map, pos)
-	return Vector3(point.x, 0.0, point.z)
+func on_street(pos: Vector3) -> Vector3:
+	return ground.nearest(pos)
+
+## A spot with room around it, not too far from a point.
+func _free_place(near: Vector3, reach: float) -> Vector3:
+	var best := near
+	var best_room := -1.0
+	for i in 14:
+		var angle := randf() * TAU
+		var at := on_street(near + Vector3(sin(angle), 0, cos(angle)) * sqrt(randf()) * reach)
+		if absf(at.x) < 1.6 and at.z < 8.0 or not _is_free(at + (at - near).normalized() * 0.5):
+			continue # leave the queue alone, and stay out of corners
+		var room := 3.0
+		for p in people:
+			room = minf(room, at.distance_to(p.path[-1] if p.path_index < p.path.size() else p.position))
+		for spot in spots:
+			room = minf(room, at.distance_to(spot["center"]) - 0.6)
+		if room > best_room:
+			best_room = room
+			best = at
+	return best
 
 ## reach: how far the last step may leave the walkable ground, to sit on a bench for example.
 func _go(p: Node3D, target: Vector3, arrived: Callable, reach: float = 0.3) -> void:
@@ -195,15 +244,50 @@ func _go(p: Node3D, target: Vector3, arrived: Callable, reach: float = 0.3) -> v
 		from = p.path[0]
 	p.rig.sit_height = 0.0
 	p.seat_height = 0.0
-	for point in NavigationServer3D.map_get_path(_map, from, target, true):
-		route.append(Vector3(point.x, 0.0, point.z))
+	route.append_array(ground.path(from, target))
 	# Take the last small step to the exact spot, but if it cannot be reached stop where the path ends.
 	if route.is_empty() or Vector2(route[-1].x - target.x, route[-1].z - target.z).length() < reach:
 		route.append(target)
 	p.path = route
 	p.path_index = 0
-	p.stuck_time = 0.0
+	p.leader = null
+	p.flexible = reach <= 0.3
+	p.no_progress = 0.0
+	p.best_left = INF
 	p.on_arrive = arrived
+
+## Friends walk together, then each to their own place. places: per member [position, what to do there, reach].
+func _travel(party: RefCounted, who: Array, places: Array) -> void:
+	for i in who.size():
+		_go(who[i], places[i][0], places[i][1], places[i][2])
+	var first: Node3D = who[0]
+	var shape: Array = steering.FORMATIONS[clampi(who.size(), 2, 4)]
+	for i in range(1, mini(who.size(), 4)):
+		var p: Node3D = who[i]
+		if first.position.distance_to(places[0][0]) > TOGETHER_UNTIL + 1.0 and p.position.distance_to(first.position) < 3.0:
+			p.leader = first
+			p.formation = shape[i - 1]
+			p.rank = i
+			party.travellers.append([p, places[i]])
+
+## Friends who are nearly there stop following and head for their own places.
+func _part(party: RefCounted) -> void:
+	for entry in party.travellers.duplicate():
+		var p: Node3D = entry[0]
+		var goal: Vector3 = entry[1][0]
+		if p.leader == null or not p.leader.is_walking() or p.leader.position.distance_to(p.leader.path[-1]) < TOGETHER_UNTIL or p.position.distance_to(goal) < 1.2:
+			party.travellers.erase(entry)
+			_go(p, goal, entry[1][1], entry[1][2])
+
+## A new path to the same place, for someone who lost sight of the old one.
+func find_way(p: Node3D) -> void:
+	var tried := [p.no_progress, p.best_left]
+	_go(p, p.path[-1], p.on_arrive, 0.3 if p.flexible else 1.1)
+	p.no_progress = tried[0]
+	p.best_left = tried[1]
+
+func _is_free(at: Vector3) -> bool:
+	return ground.is_open(at) and not people.any(func(p: Node3D) -> bool: return p.position.distance_to(at) < 0.3)
 
 func _face(p: Node3D, yaw: float) -> void:
 	p.facing = yaw
@@ -214,33 +298,67 @@ func _face_point(p: Node3D, point: Vector3) -> void:
 func _next_errand(party: RefCounted) -> void:
 	_free_spot(party)
 	party.state = "stroll"
-	party.timer = randf_range(5.0, 14.0) if party.size() > 1 else randf_range(3.0, 9.0)
+	party.timer = randf_range(6.0, 15.0) if party.size() > 1 else randf_range(4.0, 10.0)
 	if party.errands.is_empty():
 		_leave(party)
 		return
-	if randf() < 0.45: # have a rest or a chat instead of window-shopping
-		party.errands.pop_back()
+	party.errands.pop_back()
+	if randf() < 0.5: # have a rest or a chat instead of window-shopping
 		party.timer *= 2.2
 		if _take_spot(party, ["bench", "rim", "bistro"] if party.size() <= 3 and randf() < 0.75 else ["circle"]):
 			_send_to_spot(party, party.members)
 			return
-	var stop: Array = party.errands.pop_back() if not party.errands.is_empty() else Places.SIGHTS.pick_random()
-	for p in party.members:
-		var place := _on_street(stop[0] + Vector3(randf_range(-0.7, 0.7), 0, randf_range(-0.7, 0.7)))
-		_go(p, place, _face.bind(p, stop[1]))
+	var places := []
+	if _take_spot(party, ["sight"]): # side by side in front of a window
+		var yaw: float = party.spot["yaw"]
+		var along := Vector3(cos(yaw), 0, -sin(yaw))
+		for i in party.size():
+			places.append([on_street(party.spot["center"] + along * party.spot["offsets"][i]), _face.bind(party.members[i], yaw), 0.3])
+	else:
+		var at := _free_place(party.leader().position, 6.0)
+		for i in party.size():
+			var angle: float = TAU * i / party.size()
+			places.append([on_street(at + Vector3(sin(angle), 0, cos(angle)) * (0.55 if party.size() > 1 else 0.0)), _face.bind(party.members[i], angle + PI), 0.3])
+	_travel(party, party.members, places)
+
+# --- doors ----------------------------------------------------------------------------------
+## Those coming out and those going in keep to their own side of the door.
+func _door_point(door: Dictionary, where: String, side: float) -> Vector3:
+	var out: Vector3 = (door["outside"] - door["inside"]).normalized()
+	return door[where] + Vector3(-out.z, 0, out.x) * 0.24 * side
+
+## Seconds until it is somebody's turn to use the door.
+func _door_turn(door: Dictionary) -> float:
+	var free_at := maxf(clock, float(door_free_at.get(door["inside"], 0.0)))
+	door_free_at[door["inside"]] = free_at + DOOR_SECONDS
+	return free_at - clock + 0.01
 
 func _leave(party: RefCounted) -> void:
 	party.state = "leave"
+	party.travellers.clear()
 	_free_spot(party)
 	var door := _pick_door()
-	for p in party.members:
-		p.hide_bubble()
-		p.playing = false
-		_go(p, door["outside"] + Vector3(randf_range(-0.2, 0.2), 0, randf_range(-0.2, 0.2)), _go_inside.bind(p, door))
+	party.door = door
+	var places := []
+	var out: Vector3 = (door["outside"] - door["inside"]).normalized()
+	for i in party.size():
+		party.members[i].hide_bubble()
+		party.members[i].playing = false
+		places.append([on_street(_door_point(door, "outside", -1.0) + out * 0.75 * i), _go_inside.bind(party.members[i], door), 0.3])
+	_travel(party, party.members, places)
 
 func _go_inside(p: Node3D, door: Dictionary) -> void:
+	if p.position.distance_to(_door_point(door, "outside", -1.0)) > 0.35: # the ones in front go first
+		var free_at: float = door_free_at.get(door["inside"], 0.0)
+		if free_at > clock + 0.05:
+			p.facing = atan2(door["inside"].x - p.position.x, door["inside"].z - p.position.z)
+			get_tree().create_timer(free_at - clock + 0.1, false).timeout.connect(p.retry.bind(_go_inside.bind(p, door)))
+			return
+	_door_turn(door)
+	p.leader = null
 	p.indoors = true
-	p.path = [door["inside"]]
+	p.going_home = true
+	p.path = [_door_point(door, "outside", -1.0), _door_point(door, "inside", -1.0)]
 	p.path_index = 0
 	p.on_arrive = _vanish.bind(p)
 
@@ -274,18 +392,22 @@ func _free_spot(party: RefCounted) -> void:
 
 func _send_to_spot(party: RefCounted, who: Array) -> void:
 	if party.spot.is_empty() and not _take_spot(party, ["table"]) and not _take_spot(party, ["bench", "rim", "bistro", "circle"]):
-		for p in who: # nowhere free: stand together a few steps away
-			_go(p, _on_street(Vector3(-2.0 + randf_range(-0.5, 0.5), 0, 5.6 + randf_range(-0.5, 0.5))), _face.bind(p, PI))
-		return
+		# Everything is taken: make a ring of their own where there is room
+		party.spot = {"kind": "circle", "center": _free_place(Vector3(0.5, 0, 8.0), 8.0), "radius": 0.6, "seats": [], "room": 5, "busy": true}
 	var spot: Dictionary = party.spot
+	var places := []
 	for p in who:
 		var i: int = party.members.find(p)
 		if spot["seats"].is_empty():
 			var angle: float = TAU * i / party.size() + 0.5
-			var place: Vector3 = spot["center"] + Vector3(sin(angle), 0, cos(angle)) * float(spot["radius"])
-			_go(p, place, _face.bind(p, angle + PI))
+			var place: Vector3 = spot["center"] + Vector3(sin(angle), 0, cos(angle)) * maxf(float(spot["radius"]), 0.36 / sin(PI / maxi(2, party.size())))
+			if spot["kind"] == "table":
+				places.append([place, _face.bind(p, angle + PI), 1.1])
+			else:
+				places.append([on_street(place), _face.bind(p, angle + PI), 0.3])
 		else:
-			_go(p, spot["seats"][i][0], _sit.bind(p, spot["seats"][i]), 1.1)
+			places.append([spot["seats"][i][0], _sit.bind(p, spot["seats"][i]), 1.1])
+	_travel(party, who, places)
 
 func _sit(p: Node3D, seat: Array) -> void:
 	p.facing = seat[1]
@@ -300,14 +422,18 @@ func _advance_queue() -> void:
 			counter[i] = party
 			party.slot = i
 			party.state = "order"
-			_go(party.leader(), COUNTER[i], _place_order.bind(party))
-			for k in party.companions().size():
-				_go(party.companions()[k], COUNTER[i] + COMPANION_SPOTS[k], _face.bind(party.companions()[k], PI))
+			_line_up(party, COUNTER[i], COUNTER[i] + Vector3(0, 0, COMPANION_STEP), _place_order.bind(party))
 	for i in queue.size():
-		var z := QUEUE_START + i * QUEUE_STEP
-		_go(queue[i].leader(), Vector3(0.12 if i % 2 else -0.12, 0, z), _face.bind(queue[i].leader(), PI))
-		for k in queue[i].companions().size():
-			_go(queue[i].companions()[k], Vector3(0.62 if k == 0 else -0.62, 0, z + 0.12), _face.bind(queue[i].companions()[k], PI))
+		var at := Vector3(-0.33 if queue[i].size() > 1 else 0.0, 0, QUEUE_START + i * QUEUE_STEP)
+		_line_up(queue[i], at, at + Vector3(0.68, 0, 0), _face.bind(queue[i].leader(), PI))
+
+func _line_up(party: RefCounted, place: Vector3, friend_place: Vector3, arrived: Callable) -> void:
+	party.travellers = party.travellers.filter(func(entry: Array) -> bool: return entry[0] != party.leader() and not party.companions().has(entry[0]))
+	var who: Array = [party.leader()] + party.companions()
+	var places := [[place, arrived, 1.1]]
+	for friend in party.companions():
+		places.append([friend_place, _face.bind(friend, PI), 1.1])
+	_travel(party, who, places)
 
 func _place_order(party: RefCounted) -> void:
 	var p: Node3D = party.leader()
@@ -351,15 +477,16 @@ func _after_served(party: RefCounted) -> void:
 		if party.spot.is_empty():
 			_send_to_spot(party, party.members)
 		else:
-			_send_to_spot(party, [party.leader()])
+			_send_to_spot(party, [party.leader()] + party.companions())
 	else: # takes it along
 		_serve(party, 0)
 		_leave(party)
-	_advance_queue()
+	get_tree().create_timer(1.3, false).timeout.connect(_advance_queue) # let them step aside first
 
 # --- one step of everybody's day --------------------------------------------------------------
 func _process(delta: float) -> void:
 	delta = minf(delta, 0.1)
+	clock += delta
 	if GameManager.is_day_active:
 		next_arrival -= delta
 		if next_arrival <= 0.0:
@@ -370,18 +497,18 @@ func _process(delta: float) -> void:
 	for party in parties.duplicate():
 		if party.state == "stroll":
 			strolling += party.size()
+		if not party.travellers.is_empty():
+			_part(party)
 		_update_party(party, delta)
 	if strolling < STROLLERS[GameManager.day_part] and randf() < delta * 0.8:
 		_next_errand(_new_strollers())
 	var camera := get_viewport().get_camera_3d()
 	var camera_position := camera.global_position if camera else Vector3.ZERO
 	var chef := get_tree().get_first_node_in_group("Player") as Node3D
-	for p in people.duplicate():
-		if p.is_walking():
-			_walk(p, delta, chef)
-		else:
-			p.rig.walking = false
-			p.rotation.y = lerp_angle(p.rotation.y, p.facing, minf(1.0, delta * 6.0))
+	steering.update(delta, chef)
+	for p in people:
+		if p.waiting <= 0.0:
+			p.visible = true
 		if p.is_eating() and p.rig.is_ready():
 			p.eat(delta)
 		p.face_bubble_to(camera_position)
@@ -423,61 +550,9 @@ func _play(p: Node3D, party: RefCounted) -> void:
 	p.playing = true
 	var middle: Vector3 = party.spot["center"] if not party.spot.is_empty() else party.leader().position
 	var angle := randf() * TAU
-	_go(p, _on_street(middle + Vector3(sin(angle), 0, cos(angle)) * randf_range(1.2, 2.4)), _play.bind(p, party))
+	_go(p, on_street(middle + Vector3(sin(angle), 0, cos(angle)) * randf_range(1.2, 2.4)), _play.bind(p, party))
 
 # --- movement -------------------------------------------------------------------------------
 static func ground_height(pos: Vector3) -> float:
 	var inside := minf(minf(pos.x - COBBLES.position.x, COBBLES.end.x - pos.x), minf(pos.z - COBBLES.position.y, COBBLES.end.y - pos.z))
 	return -0.07 * smoothstep(-0.10, 0.06, inside)
-
-func _walk(p: Node3D, delta: float, chef: Node3D) -> void:
-	var to_go: Vector3 = p.path[p.path_index] - p.position
-	to_go.y = 0.0
-	var last: bool = p.path_index == p.path.size() - 1
-	if to_go.length() < (0.06 if last or p.indoors else 0.12):
-		p.path_index += 1
-		p.indoors = false
-		if not p.is_walking():
-			p.on_arrive.call()
-		return
-	var heading := to_go.normalized()
-	# Step around people instead of through them, but never let two of them block each other for long.
-	var push := Vector3.ZERO
-	if not p.indoors and p.stuck_time < 1.5 and not (last and to_go.length() < 0.5):
-		var me: Vector3 = p.position
-		for other in people:
-			var them: Vector3 = other.position
-			if absf(them.x - me.x) < PERSONAL_SPACE and absf(them.z - me.z) < PERSONAL_SPACE and other != p:
-				if other.party != p.party or not other.is_walking():
-					push += _avoid(me, them, heading)
-		if chef:
-			push += _avoid(me, chef.global_position, heading)
-	var direction := (heading + push.limit_length(1.4)).normalized()
-	var pace: float = p.speed * (1.7 if p.playing else 1.0)
-	var step: float = minf(pace * delta, to_go.length())
-	var before: Vector3 = p.position
-	var after: Vector3 = before + direction * step
-	# Whoever was pushed off their path must not cut a corner through a wall on the way back. Only the
-	# step off a bench and the one onto it leave the walkable ground. (Kerbs shift the nearest point a little.)
-	if not p.indoors and not last and p.path_index > 0:
-		var safe := _on_street(after)
-		if Vector2(safe.x - after.x, safe.z - after.z).length() > 0.09:
-			after = safe
-	after.y = ground_height(after)
-	p.position = after
-	var progress := (after - before).dot(heading)
-	p.stuck_time = p.stuck_time + delta if progress < step * 0.4 else maxf(0.0, p.stuck_time - delta * 0.5)
-	if p.stuck_time > 3.0:
-		_go(p, p.path[-1], p.on_arrive, 1.1) # think of another way
-	p.rig.walking = true
-	p.rig.walk_speed = pace
-	p.rotation.y = lerp_angle(p.rotation.y, atan2(direction.x, direction.z), minf(1.0, delta * 7.0))
-
-func _avoid(me: Vector3, them: Vector3, heading: Vector3) -> Vector3:
-	var away := me - them
-	away.y = 0.0
-	var distance := away.length()
-	if distance > PERSONAL_SPACE or distance < 0.001 or away.dot(heading) > 0.1:
-		return Vector3.ZERO
-	var side := Vector3(-heading.z, 0, heading.x) # everyone passes on the same side, so nobody dances
-	return (away / distance * 0.6 + side) * (1.0 - distance / PERSONAL_SPACE) * 2.2

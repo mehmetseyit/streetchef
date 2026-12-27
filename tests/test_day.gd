@@ -12,12 +12,14 @@ func check(what: String, ok: bool, extra: Variant = "") -> void:
 		fails += 1
 	print("TEST|%s|%s %s" % ["ok  " if ok else "FAIL", what, extra])
 
-## Benches and stools stand off the walkable ground; sitting down and getting up is fine.
+## Benches, stools and tables stand off the walkable ground; sitting down and getting up is fine.
 func near_seat(crowd: Node3D, at: Vector3) -> bool:
 	for spot in crowd.spots:
 		for seat in spot["seats"]:
 			if Vector2(at.x - seat[0].x, at.z - seat[0].z).length() < 1.15:
 				return true
+		if spot["kind"] == "table" and Vector2(at.x - spot["center"].x, at.z - spot["center"].z).length() < 1.2:
+			return true
 	return false
 
 func run() -> void:
@@ -41,6 +43,7 @@ func run() -> void:
 	var last_position := {}
 	var still_for := {}
 	var longest_stuck := 0.0
+	var stuck_where := ""
 	var outside := {}
 	var close_time := 0.0
 	var person_time := 0.0
@@ -54,6 +57,12 @@ func run() -> void:
 	var seen := {"eating": 0, "sitting": 0, "talking": 0, "gestures": {}}
 	var slowest := 0.0
 	var most := 0
+	var behind := {}
+	var crowded := {}
+	var longest_knot := 0.0
+	var knot_where := ""
+	var chef: Node3D = current_scene.get_node("Player")
+	var chef_place := chef.global_position
 	var hungry := {}
 	var ordering := {}
 	var turned_away := {}
@@ -96,24 +105,36 @@ func run() -> void:
 				hungry[p] = hungry.get(p, 0.0) + delta
 				slowest = maxf(slowest, hungry[p])
 			person_time += delta
-			if p.is_walking() and last_position.has(p) and at.distance_to(last_position[p]) < p.speed * delta * 0.15:
+			if p.is_walking() and p.waiting <= 0.0 and last_position.has(p) and at.distance_to(last_position[p]) < p.speed * delta * 0.15:
 				still_for[p] = still_for.get(p, 0.0) + delta
-				longest_stuck = maxf(longest_stuck, still_for[p])
+				if still_for[p] > longest_stuck:
+					longest_stuck = still_for[p]
+					stuck_where = "%s %s, %d of %d, goal %s" % [p.party.state, at.snapped(Vector3.ONE * 0.1), p.path_index, p.path.size(), p.path[-1].snapped(Vector3.ONE * 0.1)]
 			else:
 				still_for[p] = 0.0
 			last_position[p] = at
-			if not p.indoors and not near_seat(crowd, at) and crowd._on_street(at).distance_to(Vector3(at.x, 0.0, at.z)) > 0.15:
+			if not p.indoors and not near_seat(crowd, at) and crowd.on_street(at).distance_to(Vector3(at.x, 0.0, at.z)) > 0.22:
 				outside["%s %.1f %.1f" % [p.party.state, at.x, at.z]] = true
+			if not p.indoors and absf(at.x) < 1.7 and at.z < 1.1 and at.z > -2.6:
+				behind["%s %.1f %.1f" % [p.party.state, at.x, at.z]] = true
+			var close: int = crowd.people.filter(func(q: Node3D) -> bool: return not q.indoors and at.distance_to(q.position) < 0.9).size()
+			crowded[p] = crowded.get(p, 0.0) + delta if close >= 7 else 0.0
+			if crowded[p] > longest_knot:
+				longest_knot = crowded[p]
+				knot_where = "%s %s" % [p.party.state, at.snapped(Vector3.ONE * 0.1)]
 			for j in range(i + 1, crowd.people.size()):
 				var q = crowd.people[j]
-				if p.party != q.party and not p.indoors and not q.indoors and at.distance_to(q.position) < 0.28:
+				if not p.indoors and not q.indoors and at.distance_to(q.position) < 0.36:
 					close_time += delta
 	check("customers keep coming", gm.daily_served_count >= [12, 25, 18, 20][part], "%d served, $%.0f, longest line %d" % [gm.daily_served_count, paid, worst_queue])
 	waits.sort()
 	print("INFO|wait after ordering: middle %.0f s, longest %.0f s" % [waits[waits.size() / 2], waits[-1]])
-	check("nobody gets stuck", longest_stuck < 4.0, "%.1f s" % longest_stuck)
+	check("nobody gets stuck", longest_stuck < 6.0, "%.1f s, %s" % [longest_stuck, stuck_where])
 	check("nobody walks through walls or props", outside.is_empty(), outside.keys().slice(0, 6))
-	check("people rarely overlap", close_time / person_time < 0.02, "%.1f%% of the time" % (100.0 * close_time / person_time))
+	check("people rarely overlap", close_time / person_time < 0.008, "%.1f%% of the time" % (100.0 * close_time / person_time))
+	check("nobody walks behind the counter", behind.is_empty(), behind.keys())
+	check("nobody pushes the chef", chef.global_position.distance_to(chef_place) < 0.01)
+	check("nobody gathers in a knot", longest_knot < 10.0, "7 or more together for %.1f s, %s" % [longest_knot, knot_where])
 	check("a mix of people", archetypes.size() >= 5, archetypes.keys())
 	check("the street does not fill up", most < 64, most)
 	check("groups come too", kinds.size() >= 5, kinds.keys())

@@ -26,9 +26,12 @@ func _ready() -> void:
 
 func _chef_look() -> Dictionary:
 	var look: Dictionary = Wardrobe.dress({"style": "chef", "beard": "moustache", "hair": {"m": "short"}, "bodies": "average"}, "m")["look"]
-	look["body"] = {"waist": 1.08, "belly": 0.18}
-	look["parts"] = look["parts"].filter(func(part: String) -> bool: return not part.get_slice("_", 0) in ["head", "eyes", "brows", "mouth"])
-	look["parts"].append_array(["head_button", "eyes_round", "brows_thick", "mouth_smile"]) # always the same face
+	# Always the same face: broad, friendly, a proud nose
+	look["shape"] = {"male": 1.0, "m_soft": 0.4, "m_belly": 0.45, "nose_long": 0.3, "nose_hump": 0.4, "jaw_wide": 0.3, "face_fat": 0.25, "eyes_big": 0.3, "cheekbones": 0.2}
+	look["height"] = 1.0
+	look["eye_color"] = "#5A3820"
+	look["face"] = {"lips": 0.05, "liner": 0.1, "blush": 0.4, "brows": 1.0, "stubble": 0.3, "age": 0.35}
+	look["moves"] = {"walk": "walk_neutral", "idle": "idle_neutral", "talk": ["talk_a"], "cheer": 0.6}
 	return look
 
 func _on_state_changed(new_state: GameManager.GameState) -> void:
@@ -59,8 +62,7 @@ func _physics_process(delta: float) -> void:
 		return
 		
 	if is_interacting or GameManager.current_state != GameManager.GameState.GAMEPLAY_ROAM:
-		velocity = Vector3.ZERO
-		move_and_slide()
+		velocity = Vector3.ZERO # at the grill nobody moves the chef
 		return
 	
 	if not is_on_floor():

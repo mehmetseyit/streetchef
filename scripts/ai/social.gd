@@ -11,6 +11,9 @@ const THEMES := {
 	"family": ["😊", "🎈", "🤗"], "grandparents": ["😊", "🌷", "📷"], "teens": ["🤘", "🎮", "🛹", "😎"], "gym_buddies": ["💪", "🏋️", "🥇"], "running_club": ["🏃", "💧", "☀️"], "tour_group": ["📸", "🗺️", "🤩"],
 	"squad": ["🫡", "💪"], "patrol": ["👮", "🚓"], "work_crew": ["🔨", "👷"], "colleagues": ["📈", "☕", "🙄"], "night_shift": ["🥱", "☕", "🌙"], "creators": ["📱", "🤳", "❤️‍🔥"]
 }
+## What the free hand does while the other one takes a selfie
+const SIGNS := {"m": ["peace", "thumb", "wave", "horns", ""], "f": ["peace", "heart", "wave", "peace", ""]}
+const ROCKERS := ["metal", "punk", "goth", "biker", "grunge", "musician"]
 const DANCERS := ["party_people", "hen_party", "stag_party"]
 
 var crowd: Node3D
@@ -40,10 +43,18 @@ func _quiet(party: RefCounted) -> void:
 # --- one person ---------------------------------------------------------------------------------
 func _alone(party: RefCounted, delta: float) -> void:
 	var p: Node3D = party.leader()
-	if p.is_walking() or party.state in ["order", "served"]:
+	if party.state in ["order", "served"]:
 		return
 	party.talk_timer -= delta
 	if party.talk_timer > 0.0:
+		return
+	if p.is_walking(): # streamers show the street around as they go, others text
+		party.talk_timer = randf_range(5.0, 12.0)
+		if party.state == "stroll" and p.rig.gesture.is_empty() and p.waiting == 0.0 and not p.is_eating() and not p.going_home:
+			if p.has_tag("influencer") and randf() < 0.45:
+				_stream(p)
+			elif p.age != "senior" and randf() < 0.06:
+				_with_phone(p, "phone", randf_range(3.0, 6.0))
 		return
 	party.talk_timer = randf_range(3.0, 7.0)
 	if p.is_eating():
@@ -52,7 +63,13 @@ func _alone(party: RefCounted, delta: float) -> void:
 		return
 	p.rig.look = Vector2(randf_range(-0.6, 0.6), randf_range(-0.10, 0.12))
 	var roll := randf()
-	if p.has_tag("photo") and roll < 0.45:
+	var habits: Array = p.info.get("gestures", [])
+	if not habits.is_empty() and roll < 0.30 and p.seat_height == 0.0:
+		p.rig.look = Vector2.ZERO
+		p.rig.start_gesture(habits.pick_random(), 3.2)
+	elif p.has_tag("influencer") and roll < 0.30:
+		_stream(p)
+	elif p.has_tag("photo") and roll < 0.45:
 		_take_photo(p, "selfie" if p.has_tag("influencer") and randf() < 0.6 else "photo")
 	elif roll < 0.55:
 		_use_phone(p, randf_range(4.0, 8.0))
@@ -65,13 +82,53 @@ func _use_phone(p: Node3D, seconds: float) -> void:
 
 func _take_photo(p: Node3D, how: String) -> void:
 	p.rig.look = Vector2.ZERO
-	_with_phone(p, how, 3.0)
+	_with_phone(p, how, 3.5)
+	if how == "selfie":
+		p.rig.free_hand = _sign(p)
 	p.emote("🤳" if how == "selfie" else "📸")
+
+## Talks to the followers and shows them around.
+func _stream(p: Node3D) -> void:
+	p.rig.look = Vector2.ZERO
+	_with_phone(p, "stream", randf_range(9.0, 16.0))
+	p.rig.free_hand = ["wave", "", ""].pick_random()
+	p.emote("🔴")
+
+func _sign(p: Node3D) -> String:
+	if String(p.info["style"]).split("|")[0] in ROCKERS:
+		return "horns"
+	return SIGNS[p.sex].pick_random()
+
+## Everyone squeezes into one selfie: the closest friend gets an arm round the shoulders, the others make signs.
+func _group_selfie(p: Node3D, here: Array, may_turn: bool) -> void:
+	var friends: Array = here.filter(func(q: Node3D) -> bool: return q != p)
+	friends.sort_custom(func(a: Node3D, b: Node3D) -> bool: return a.position.distance_squared_to(p.position) < b.position.distance_squared_to(p.position))
+	var nearest: Node3D = friends[0]
+	var to: Vector3 = nearest.position - p.position
+	var together: bool = may_turn and p.seat_height == 0.0 and nearest.seat_height == 0.0 and to.length() < 1.05
+	_take_photo(p, "selfie")
+	if together: # stand so that the friend is on the left, and both look into the phone
+		p.facing = atan2(-to.z, to.x)
+		nearest.facing = p.facing
+		p.rig.free_hand = ""
+		p.rig.hug = nearest
+		p.rig.lean = -0.05
+	for q in friends:
+		q.rig.look = Vector2.ZERO
+		if q.is_eating() or q.seat_height > 0.0:
+			continue
+		if q != nearest and may_turn:
+			crowd._face_point(q, p.position + Vector3(sin(p.facing), 0, cos(p.facing)) * 0.6)
+		if q == nearest and together: # the hand on the outside makes the sign
+			q.rig.start_gesture("cuddle", 3.3)
+			q.rig.free_hand = _sign(q)
+			q.rig.lean = 0.06
+		else:
+			q.rig.start_gesture(["peace", "peace", "thumb", "wave"].pick_random() if _sign(q) != "horns" else "horns", 3.3)
 
 func _with_phone(p: Node3D, gesture: String, seconds: float) -> void:
 	p.rig.hold(Builder.food(["food_phone"]))
 	p.rig.start_gesture(gesture, seconds)
-	p.get_tree().create_timer(seconds, false).timeout.connect(p.put_phone_away)
 
 # --- friends ------------------------------------------------------------------------------------
 ## One talks, the others look at them; now and then the whole party laughs, dances or takes a picture.
@@ -105,7 +162,25 @@ func _together(party: RefCounted, delta: float) -> void:
 			return
 		var photographer: Array = here.filter(func(p: Node3D) -> bool: return p.has_tag("photo") and not p.is_eating())
 		if not photographer.is_empty() and roll < 0.42:
-			_take_photo(photographer.pick_random(), "selfie")
+			party.talk_timer = 3.8
+			_group_selfie(photographer.pick_random(), here, party.spot.is_empty() and party.state in ["stroll", "linger"])
+			return
+		if party.kind == "couple" and roll < 0.60 and party.spot.is_empty() and party.state in ["stroll", "linger"]:
+			var a: Node3D = here[0]
+			var to: Vector3 = here[1].position - a.position
+			if to.length() < 0.95 and not a.is_eating() and a.rig.gesture.is_empty():
+				a.facing = atan2(-to.z, to.x)
+				here[1].facing = a.facing
+				a.rig.start_gesture("cuddle", party.talk_timer + 1.0)
+				a.rig.hug = here[1]
+				a.rig.lean = -0.04
+				here[1].emote("🥰")
+				return
+		var proud: Array = here.filter(func(p: Node3D) -> bool: return p.info.has("gestures") and p.seat_height == 0.0 and not p.is_eating() and p.rig.gesture.is_empty())
+		if not proud.is_empty() and roll > 0.88:
+			var who: Node3D = proud.pick_random()
+			who.rig.look = Vector2.ZERO
+			who.rig.start_gesture(who.info["gestures"].pick_random(), 3.2)
 			return
 	var speaker: Node3D = here.pick_random()
 	party.speaker = speaker
@@ -145,7 +220,7 @@ func thank(party: RefCounted, quality: String) -> void:
 		return
 	match how:
 		"nod": p.rig.look = Vector2(0.0, 0.35)
-		"photo", "selfie": _take_photo(p, "photo")
+		"photo", "selfie": _take_photo(p, how)
 		"": p.rig.laugh(1.2)
 		_: p.rig.start_gesture(how, 2.0)
 

@@ -22,8 +22,22 @@ var path_index: int = 0
 var speed: float = 1.3
 var on_arrive: Callable
 var facing: float = 0.0       ## heading to turn to while standing
-var stuck_time: float = 0.0
+var velocity: Vector3 = Vector3.ZERO
+var radius: float = 0.24      ## room the body takes up
+var waiting: float = 0.0      ## seconds until they step out of the door
+var leader: Node3D = null     ## friend they are walking with
+var formation: Vector2 = Vector2.ZERO
+var rank: int = 0             ## place in line when the way is narrow
+var flexible: bool = false    ## may stop short when the spot is taken
+# Used by steering.gd
+var think: float = 0.0
+var choice: Vector3 = Vector3.ZERO
+var patience: float = 1.0
+var no_progress: float = 0.0
+var best_left: float = INF
+var squeezed: float = 0.0     ## seconds they keep to single file
 var indoors: bool = true      ## passing through a doorway, where walls are ignored
+var going_home: bool = false  ## on the way in through a door
 var seat_height: float = 0.0  ## sits down on arrival when above zero
 var playing: bool = false     ## children running about while the family sits
 
@@ -40,7 +54,9 @@ static func create(parent: Node3D, archetype_id: String, data: Dictionary, sex_w
 	p.look = dressed["look"]
 	p.sex = dressed["sex"]
 	p.age = dressed["age"]
-	p.speed = randf_range(1.05, 1.45) * (0.8 if p.age == "senior" else 1.0)
+	# Everyone walks at the pace that suits their way of walking
+	p.speed = clampf(CharacterRig.natural_speed(p.look["moves"]["walk"]) * randf_range(1.05, 1.35), 0.62, 1.75)
+	p.radius = p.look["radius"]
 	parent.add_child(p)
 	p.rig = CharacterRig.create(p, p.look, false)
 	# Solid for the chef only (layer 2), so nobody blocks clicks or the crowd's own steering
@@ -50,8 +66,8 @@ static func create(parent: Node3D, archetype_id: String, data: Dictionary, sex_w
 	body.collision_mask = 0
 	var shape := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.2
-	capsule.height = 1.6 * float(p.look["body"].get("height", 1.0))
+	capsule.radius = p.radius
+	capsule.height = 1.6 * float(p.look["height"])
 	shape.shape = capsule
 	shape.position.y = capsule.height * 0.5
 	body.add_child(shape)
@@ -59,7 +75,26 @@ static func create(parent: Node3D, archetype_id: String, data: Dictionary, sex_w
 	return p
 
 func is_walking() -> bool:
-	return path_index < path.size()
+	return waiting > 0.0 or leader != null or path_index < path.size()
+
+func heading() -> Vector3:
+	return Vector3(sin(rotation.y), 0, cos(rotation.y))
+
+func turn_to(yaw: float, delta: float, rate: float) -> void:
+	var turn := wrapf(yaw - rotation.y, -PI, PI)
+	rotation.y += clampf(turn * minf(1.0, delta * 6.0), -rate * delta, rate * delta)
+
+func arrive() -> void:
+	velocity = Vector3.ZERO
+	leader = null
+	patience = 1.0
+	if on_arrive.is_valid():
+		var what_next := on_arrive
+		on_arrive = Callable()
+		what_next.call()
+
+func retry(what: Callable) -> void:
+	what.call()
 
 func has_tag(tag: String) -> bool:
 	return info.get("tags", []).has(tag)
@@ -68,6 +103,7 @@ func has_tag(tag: String) -> bool:
 ## parts: the pieces of the hot dog as it was really made, see food_parts()
 func start_eating(parts: Array) -> void:
 	bites_left = BITES
+	rig.start_gesture("", 0.0) # hands free
 	_bite_clock = randf_range(0.5, 2.5)
 	rig.hold(Builder.food(parts))
 	rig.shrink_held(1.0)
@@ -100,10 +136,6 @@ func stop_eating() -> void:
 	rig.eating = false
 	rig.bite = 0.0
 	rig.hold(null)
-
-func put_phone_away() -> void:
-	if not is_eating():
-		rig.hold(null)
 
 # --- speech ---------------------------------------------------------------------------------
 func show_order(items: Array) -> void:

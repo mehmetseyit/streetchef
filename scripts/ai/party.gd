@@ -6,6 +6,8 @@ var members: Array = []          ## persons; the first one leads and does the or
 var state: String = "stroll"     ## stroll, queue, order, served, settle, eat, linger, leave
 var timer: float = 0.0
 var errands: Array = []          ## [Vector3 place, float yaw] still to visit
+var travellers: Array = []       ## [person, place] of those following the leader for now
+var door: Dictionary = {}        ## the way they are leaving by
 var spot: Dictionary = {}        ## the table, bench... they occupy
 var slot: int = -1               ## place at the counter
 var ticket: Dictionary = {}
@@ -19,9 +21,9 @@ func leader() -> Node3D:
 func size() -> int:
 	return members.size()
 
-## Those who stand in line with the leader; bigger groups send the rest ahead to a table.
+## The one who keeps the leader company in line; everybody else goes ahead to find a table.
 func companions() -> Array:
-	return members.slice(1) if size() <= 3 else []
+	return members.slice(1, 2)
 
 func everyone_arrived() -> bool:
 	return members.all(func(p: Node3D) -> bool: return not p.is_walking())

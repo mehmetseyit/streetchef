@@ -12,6 +12,21 @@ func check(what: String, problems: Array, extra: Variant = "") -> void:
 		fails += 1
 	print("TEST|%s|%s %s" % ["ok  " if problems.is_empty() else "FAIL", what, extra if problems.is_empty() else str(problems.slice(0, 8))])
 
+## Skin showing between the ribs and the armpits means a garment sits too low or too high.
+func bare_chest(builder, look: Dictionary, made: Dictionary) -> bool:
+	var low: float = made["rest"]["chest"].y - 0.01
+	var high: float = lerpf(made["rest"]["chest"].y, made["rest"]["arm_L"].y, 0.52)
+	var points: PackedVector3Array = made["arrays"][Mesh.ARRAY_VERTEX]
+	var codes: PackedVector2Array = made["arrays"][Mesh.ARRAY_TEX_UV2]
+	var bones: PackedInt32Array = made["arrays"][Mesh.ARRAY_BONES]
+	var chest: int = builder.bone("chest")
+	var spine: int = builder.bone("spine")
+	var count := 0
+	for i in points.size():
+		if int(codes[i].y) / 65536 == builder.FACE and points[i].y > low and points[i].y < high and points[i].z > 0.02 and absf(points[i].x) < 0.07 and bones[i * 4] in [chest, spine]:
+			count += 1
+	return count > 9
+
 func run() -> void:
 	seed(7)
 	var data = load("res://scripts/core/game_data.gd")
@@ -38,27 +53,39 @@ func run() -> void:
 			for pattern: Array in look["patterns"].values():
 				if not builder.PATTERNS.has(pattern[0]):
 					missing[pattern[0]] = true
-			for kind: String in ["head_", "eyes_", "top_", "sleeve_", "shoes_", "legs_"]:
+			for kind: String in ["top_", "shoes_"]:
 				if parts.filter(func(p: String) -> bool: return p.begins_with(kind)).size() != 1:
 					odd["%s needs one %s" % [id, kind]] = true
+			if not parts.any(func(p: String) -> bool: return p.begins_with("legs_") or p.begins_with("skirt_")):
+				odd["%s forgot their trousers" % id] = true
+			for shape: String in look["shape"]:
+				if not builder.data.cage["shapes"].has(shape):
+					missing["shape " + shape] = true
+			for clip: String in [look["moves"]["walk"], look["moves"]["idle"]] + look["moves"]["talk"]:
+				if not builder.data.motion_info.has(clip):
+					missing["%s (%s)" % [clip, id]] = true
+			if dressed["age"] in ["teen", "child"] and parts.any(func(p: String) -> bool: return p in ["top_crop", "top_strapless", "top_offshoulder", "top_bra", "skirt_mini", "legs_hotpants", "shoes_heel", "shoes_stiletto"]):
+				immodest.append("%s %s" % [id, parts])
 			for kind: String in ["hat_", "hair_", "outer_", "skirt_", "neck_", "glasses_"]:
 				if parts.filter(func(p: String) -> bool: return p.begins_with(kind)).size() > 1:
 					odd["%s has two of %s" % [id, kind]] = true
-			if parts.has("hair_hijab") and not (parts.has("sleeve_long") or parts.has("sleeve_puffy") or parts.has("legs_bare")):
+			if parts.has("hair_hijab") and not parts.any(func(p: String) -> bool: return p in ["sleeve_long", "sleeve_bell", "sleeve_puffy", "sleeve_jacket", "sleeve_sweater"]):
 				immodest.append("%s %s" % [id, parts])
-			if i == 0 and missing.is_empty():
+			if i < 4 and missing.is_empty():
 				var made: Dictionary = builder.prepare(look)
 				var points: PackedVector3Array = made["arrays"][Mesh.ARRAY_VERTEX]
+				if bare_chest(builder, look, made):
+					immodest.append("%s shows their chest: %s" % [id, parts])
 				var box := AABB(points[0], Vector3.ZERO)
 				for p in points:
 					box = box.expand(p)
-				if box.position.y < -0.03 or box.end.y > 2.3 or box.size.x > 1.4 or box.size.z > 1.2 or points.size() > 5000:
+				if box.position.y < -0.08 or box.end.y > 2.3 or box.size.x > 1.4 or box.size.z > 1.2 or points.size() > 22000:
 					broken.append("%s %s %d points" % [id, box, points.size()])
 		if looks.size() < 5:
 			alike.append("%s: %d" % [id, looks.size()])
 	check("every piece of clothing exists", missing.keys(), "%d of %d pieces in use" % [used.size(), builder.part_names().size()])
 	check("nobody wears two hats or forgets their shoes", odd.keys())
-	check("a headscarf comes with covering clothes", immodest)
+	check("a headscarf comes with covering clothes, and the young dress their age", immodest)
 	check("every body is a sensible size", broken)
 	check("at least 40 types of people", [] if people.size() >= 40 else [people.size()], people.size())
 	check("at least five versions of each", alike)

@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
-# Rebuild .blend + .glb files from the modelling scripts.
+# Rebuild .blend + .glb files from the modelling scripts, and the people.
 #   ./build_all.sh              everything
-#   ./build_all.sh town cart    only the named assets
+#   ./build_all.sh town cart    only the named assets (town kitchen cart people)
 #   NO_AO=1 ./build_all.sh town much faster preview without baked shading
 cd "$(dirname "$0")"
-PEOPLE="people_body people_head people_gear people_food"
+export PEOPLE_CACHE="${PEOPLE_CACHE:-/tmp/street_people}"
+run() { blender -b -t 3 --factory-startup -P "$@" 2>&1 | grep -E "^\[|Error|line "; }
 build() {
-  case "$1" in kitchen|cart|town) set -- "$1.py" ;; people_*) set -- people.py -- "$1" ;; esac
-  blender -b -t 3 --factory-startup -P "$@" 2>&1 | grep -E "^\[|Error|line "
+  if [ "$1" != people ]; then run "$1.py"; return; fi
+  run people.py -- cage
+  for part in body f m; do run people.py -- $part & done
+
+  wait
+  godot --headless --path ../.. --import > /dev/null 2>&1
+  godot --headless --path ../.. -s tools/pack_people.gd 2>&1 | grep -E "^\[|ERROR"
 }
-export -f build
-printf '%s\n' ${@:-town kitchen cart $PEOPLE} | xargs -P 4 -I{} bash -c 'build {}'
+export -f run build
+printf '%s\n' ${@:-town kitchen cart people} | xargs -P 4 -I{} bash -c 'build {}'
