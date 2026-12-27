@@ -1,0 +1,8 @@
+{
+	"traveler": {"model": "traveler", "tip": 1.35, "when": [1.0, 1.0, 1.2, 0.8], "likes": {"mustard": 0.9, "ketchup": 0.8, "pickles": 0.9, "caramelized_onion": 0.6}, "sesame": 0.4},
+	"businessman": {"model": "businessman", "tip": 1.15, "when": [1.4, 2.0, 0.6, 0.4], "likes": {"mustard": 0.9, "bbq": 0.2}, "sesame": 0.2},
+	"tourist": {"model": "tourist", "tip": 1.65, "when": [0.5, 0.8, 2.0, 1.0], "likes": {"mustard": 0.7, "ketchup": 0.9, "mayo": 0.7, "pickles": 0.7, "caramelized_onion": 0.6}, "sesame": 0.6},
+	"student": {"model": "student", "tip": 1.25, "when": [0.8, 1.6, 1.4, 1.2], "likes": {"mustard": 0.5, "ketchup": 0.8, "bbq": 0.8, "mayo": 0.5, "pickles": 0.5}, "sesame": 0.3},
+	"neighbour": {"model": "ped_man", "tip": 1.2, "when": [1.2, 0.8, 1.0, 1.2], "likes": {"ketchup": 0.7, "bbq": 0.6, "pickles": 0.4, "caramelized_onion": 0.5}, "sesame": 0.3},
+	"shopper": {"model": "ped_woman", "tip": 1.3, "when": [1.0, 0.9, 1.4, 0.9], "likes": {"mustard": 0.8, "mayo": 0.4, "pickles": 0.8}, "sesame": 0.7}
+}

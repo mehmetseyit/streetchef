@@ -66,10 +66,11 @@ var fp_hands: Dictionary = {}
 var hovered_action: Dictionary = {}
 
 var status_feedback_msg: String = ""
+var _plates_served: int = 0
 var anim_time: float = 0.0
 
 func _ready() -> void:
-	prompt_label.text = "[E] Tezgaha Geç"
+	prompt_label.text = "station.enter"
 	prompt_label.pixel_size = 0.0032
 	prompt_label.font_size = 22
 	prompt_label.outline_size = 5
@@ -94,8 +95,8 @@ func _ready() -> void:
 	
 	GameManager.day_ended.connect(func(_s): exit_station())
 	GameManager.state_changed.connect(_on_game_state_changed)
-	GameManager.order_created.connect(_on_order_created)
-	GameManager.order_served.connect(_on_order_served)
+	GameManager.tickets_changed.connect(_emit_state)
+	GameManager.day_started.connect(func(_day: int, _modifier: Dictionary) -> void: reset_station())
 	_on_game_state_changed(GameManager.current_state)
 
 func _fit_camera_to_screen() -> void:
@@ -217,13 +218,6 @@ func _build_serving_plate() -> void:
 	add_child(serving_plate_root)
 	ModelLibrary.prop(serving_plate_root, "kitchen", "Plate")
 	served_plate_slot = _create_hotdog_slot_rig(serving_plate_root, Vector3(0.0, 0.042, 0.0), Vector3(0.86, 0.86, 0.82), 0.0)
-
-func _on_order_created(_order: Dictionary) -> void:
-	status_feedback_msg = ""
-	_emit_state()
-
-func _on_order_served(_is_correct: bool, _tip: float, _quality_label: String) -> void:
-	_emit_state()
 
 func clear_served_plate() -> void:
 	_clear_single_slot(served_plate_slot)
@@ -376,14 +370,14 @@ func _get_dynamic_candidates() -> Array[Dictionary]:
 		"type": "basket",
 		"pos": BUN_TRAY_POS + Vector3(0.0, 0.06, 0.0),
 		"node": bread_basket_node,
-		"label": "🥖 Ekmek Tepsisi (Tahtaya Ekmek Koy)"
+		"label": tr("hover.bun_tray")
 	})
 	# 2. Compact Butcher Sausage Pack (Near-Right empty counter corner close to Chef!)
 	list.append({
 		"type": "sausage_pack",
 		"pos": SAUSAGE_PACK_POS + Vector3(0.0, 0.05, 0.0),
 		"node": sausage_pack_node,
-		"label": "🥩 Sosis Paketi (Izgaraya Sosis Koy)"
+		"label": tr("hover.sausage_pack")
 	})
 	# 3. Individual Sausages on the Grill (or Empty Grill if none active)
 	var any_grill_sausage := false
@@ -393,7 +387,7 @@ func _get_dynamic_candidates() -> Array[Dictionary]:
 			var p: float = float(grill_slots[i]["progress"])
 			var s_node: Node3D = grill_sausages[i]["root"]
 			var s_world_local: Vector3 = grill_slots_root.position + s_node.position
-			var status_txt := ("✨ Pişmiş Sosis %.0f%% (Seçili Ekmeğe Al)" % (p * 100.0)) if p >= 0.50 else ("🔥 Pişiyor... %.0f%%" % (p * 100.0))
+			var status_txt := tr("hover.sausage_ready" if p >= 0.50 else "hover.sausage_cooking").format({"percent": roundi(p * 100.0)})
 			list.append({
 				"type": "grill_sausage",
 				"index": i,
@@ -406,7 +400,7 @@ func _get_dynamic_candidates() -> Array[Dictionary]:
 			"type": "sausage_pack",
 			"pos": GRILL_POS + Vector3(0.0, 0.06, 0.0),
 			"node": null,
-			"label": "🔥 Izgara (Sosis Koy)"
+			"label": tr("hover.grill")
 		})
 	# 4. Individual Buns on the Center Wooden Prep Board (Click to select which hot dog you're working on!)
 	for i in range(bun_slots.size()):
@@ -414,7 +408,7 @@ func _get_dynamic_candidates() -> Array[Dictionary]:
 			var b_node: Node3D = bun_slots[i]["root"]
 			var b_local: Vector3 = bun_slot.position + (bun_slots[i]["base_pos"] as Vector3)
 			var is_sel := (i == selected_bun_index)
-			var lbl := ("⭐ Seçili Hot Dog #%d" % (i + 1)) if is_sel else ("👉 Hot Dog #%d Seç" % (i + 1))
+			var lbl := tr("hover.bun_selected" if is_sel else "hover.bun_select").format({"number": i + 1})
 			list.append({
 				"type": "select_bun",
 				"index": i,
@@ -426,39 +420,39 @@ func _get_dynamic_candidates() -> Array[Dictionary]:
 	list.append({
 		"type": "sauce", "sauce_id": "ketchup",
 		"pos": BOTTLE_POS["ketchup"] + Vector3(0.0, 0.12, 0.0), "node": bottle_nodes.get("ketchup"),
-		"label": "🔴 Ketçap Şişesi (Seçili Ekmeğe Sık)"
+		"label": tr("hover.ketchup")
 	})
 	list.append({
 		"type": "sauce", "sauce_id": "mustard",
 		"pos": BOTTLE_POS["mustard"] + Vector3(0.0, 0.12, 0.0), "node": bottle_nodes.get("mustard"),
-		"label": "🟡 Hardal Şişesi (Seçili Ekmeğe Sık)"
+		"label": tr("hover.mustard")
 	})
 	list.append({
 		"type": "sauce", "sauce_id": "mayo",
 		"pos": BOTTLE_POS["mayo"] + Vector3(0.0, 0.12, 0.0), "node": bottle_nodes.get("mayo"),
-		"label": "⚪ Mayonez Şişesi (Seçili Ekmeğe Sık)"
+		"label": tr("hover.mayo")
 	})
 	list.append({
 		"type": "sauce", "sauce_id": "bbq",
 		"pos": BOTTLE_POS["bbq"] + Vector3(0.0, 0.12, 0.0), "node": bottle_nodes.get("bbq"),
-		"label": "🟤 BBQ Sos Şişesi (Seçili Ekmeğe Sık)"
+		"label": tr("hover.bbq")
 	})
 	# 6. Close, Tilted Pickle & Onion Prep Containers on the Left Side
 	list.append({
 		"type": "garnish", "garnish_id": "pickles",
 		"pos": PICKLE_POS + Vector3(0.0, 0.06, 0.0), "node": pickle_bowl_node,
-		"label": "🥒 Dilim & Kornişon Turşu Kabı (Seçili Ekmeğe Ekle)"
+		"label": tr("hover.pickles")
 	})
 	list.append({
 		"type": "garnish", "garnish_id": "caramelized_onion",
 		"pos": ONION_POS + Vector3(0.0, 0.06, 0.0), "node": onion_bowl_node,
-		"label": "🧅 Karamelize & Halka Soğan Kabı (Seçili Ekmeğe Ekle)"
+		"label": tr("hover.caramelized_onion")
 	})
 	# 7. Customer Serving Plate at Front-Center (Clear View of Customer!)
 	list.append({
 		"type": "serve_plate",
 		"pos": PLATE_POS + Vector3(0.0, 0.04, 0.0), "node": serving_plate_root,
-		"label": "🍽️ Servis Tabağı [Sol Tık / F]: Seçili Hot Dog'u Servis Et"
+		"label": tr("hover.plate")
 	})
 	return list
 
@@ -663,7 +657,7 @@ func ui_place_sausage(protein_type: String = "beef_frank") -> void:
 			AudioManager.play_ui_click()
 			_emit_state()
 			return
-	status_feedback_msg = "🔥 Izgara dolu! (%d/%d Sosis)" % [cap, cap]
+	status_feedback_msg = tr("feedback.grill_full").format({"count": cap})
 	_emit_state()
 
 func ui_take_bun(type: String = "classic") -> void:
@@ -683,7 +677,7 @@ func ui_take_bun(type: String = "classic") -> void:
 			_emit_state()
 			return
 	_cycle_selected_bun()
-	status_feedback_msg = "🥖 Tahtada 3 ekmek var (Seçili: #%d)" % (selected_bun_index + 1)
+	status_feedback_msg = tr("feedback.board_full").format({"number": selected_bun_index + 1})
 	_emit_state()
 
 func _transfer_specific_grill_sausage(g_idx: int) -> void:
@@ -691,12 +685,12 @@ func _transfer_specific_grill_sausage(g_idx: int) -> void:
 		return
 	var prog: float = float(grill_slots[g_idx]["progress"])
 	if prog < 0.50:
-		status_feedback_msg = "🔥 Bu sosis henüz çiğ (%.0f%%)! En az %%50 pişmesini bekle." % (prog * 100.0)
+		status_feedback_msg = tr("feedback.raw").format({"percent": roundi(prog * 100.0)})
 		_emit_state()
 		return
 	_ensure_valid_selected_bun()
 	if selected_bun_index == -1:
-		status_feedback_msg = "🥖 Önce soldaki Ekmek Sepetine tıklayıp tahtaya ekmek koymalısın!"
+		status_feedback_msg = tr("feedback.no_bun")
 		_emit_state()
 		return
 	# If the currently selected bun already has a sausage, find another empty bun on the board if available
@@ -708,7 +702,7 @@ func _transfer_specific_grill_sausage(g_idx: int) -> void:
 				selected_bun_index = i
 				break
 	if float(bun_slots[target_bun]["sausage_doneness"]) >= 0.0:
-		status_feedback_msg = "🌭 Seçili ekmekte zaten sosis var! Başka bir ekmek seç veya yeni ekmek koy."
+		status_feedback_msg = tr("feedback.bun_has_sausage")
 		_emit_state()
 		return
 	bun_slots[target_bun]["sausage_doneness"] = prog
@@ -754,7 +748,7 @@ func ui_add_sauce(sauce_id: String) -> void:
 	status_feedback_msg = ""
 	_ensure_valid_selected_bun()
 	if selected_bun_index == -1:
-		status_feedback_msg = "🥖 Önce soldaki Ekmek Sepetine tıklayıp ekmek koymalısın!"
+		status_feedback_msg = tr("feedback.no_bun")
 		_emit_state()
 		return
 	# If the selected bun doesn't have a sausage yet and a cooked sausage is ready on the grill, auto-transfer it!
@@ -771,7 +765,7 @@ func ui_add_garnish(garnish_id: String) -> void:
 	status_feedback_msg = ""
 	_ensure_valid_selected_bun()
 	if selected_bun_index == -1:
-		status_feedback_msg = "🥖 Önce soldaki Ekmek Sepetine tıklayıp ekmek koymalısın!"
+		status_feedback_msg = tr("feedback.no_bun")
 		_emit_state()
 		return
 	if float(bun_slots[selected_bun_index]["sausage_doneness"]) < 0.0:
@@ -785,8 +779,8 @@ func ui_add_garnish(garnish_id: String) -> void:
 
 func ui_serve_order() -> void:
 	status_feedback_msg = ""
-	if GameManager.current_customer_order.is_empty():
-		status_feedback_msg = "⏳ Henüz sipariş veren müşteri yok! Hazırladığın ürünler tezgahta güvende."
+	if GameManager.tickets.is_empty():
+		status_feedback_msg = tr("feedback.no_order")
 		_emit_state()
 		return
 	
@@ -806,30 +800,38 @@ func ui_serve_order() -> void:
 			
 	if serve_idx == -1:
 		if selected_bun_index == -1:
-			status_feedback_msg = "🥖 Önce soldaki Ekmek Sepetine tıklayıp ekmek koymalısın!"
+			status_feedback_msg = tr("feedback.no_bun")
 		elif _find_best_grill_slot(0.0) != -1:
-			status_feedback_msg = "🔥 Sosis henüz pişmedi veya ekmeğe alınmadı! Pişmiş sosise tıkla."
+			status_feedback_msg = tr("feedback.sausage_not_ready")
 		else:
-			status_feedback_msg = "🥩 Sağdaki Sosis Paketine tıklayıp ızgarada sosis pişirmelisin!"
+			status_feedback_msg = tr("feedback.no_sausage")
 		_emit_state()
 		return
 	
 	var served_slot: Dictionary = bun_slots[serve_idx]
 	_copy_slot_state(served_slot, served_plate_slot)
 	
-	GameManager.deliver_sandwich({
-		"has_bun": true,
-		"bun_type": served_slot["bun_type"],
-		"protein_type": served_slot["protein_type"],
-		"sausage_doneness": served_slot["sausage_doneness"],
-		"sauces": (served_slot["sauces"] as Array).duplicate(),
-		"garnishes": (served_slot["garnishes"] as Array).duplicate()
-	})
+	GameManager.deliver_sandwich(_build_of(served_slot))
+	# The customer takes the plate a moment later, unless another hot dog has been served meanwhile
+	_plates_served += 1
+	var plate := _plates_served
+	get_tree().create_timer(1.6).timeout.connect(func() -> void:
+		if plate == _plates_served:
+			clear_served_plate())
 	
 	_clear_single_slot(bun_slots[serve_idx])
 	_compact_bun_slots()
 	_update_selected_bun_visual()
 	_emit_state()
+
+func _build_of(slot: Dictionary) -> Dictionary:
+	return {
+		"bun_type": slot["bun_type"],
+		"protein_type": slot["protein_type"],
+		"sausage_doneness": slot["sausage_doneness"],
+		"sauces": slot["sauces"].duplicate(),
+		"garnishes": slot["garnishes"].duplicate()
+	}
 
 func _compact_bun_slots() -> void:
 	for i in range(bun_slots.size() - 1):
@@ -873,6 +875,11 @@ func _emit_state() -> void:
 				"selected": i == selected_bun_index
 			})
 	
+	# Point out which open order the selected hot dog suits best
+	var suits := -1
+	if selected_bun_index != -1 and not (bun_slots[selected_bun_index]["sauces"] + bun_slots[selected_bun_index]["garnishes"]).is_empty():
+		suits = int(GameManager.best_match(_build_of(bun_slots[selected_bun_index])).get("ticket", {}).get("id", -1))
+	
 	cooking_state_updated.emit({
 		"active_grill_count": active_grill_count,
 		"grill_capacity": GameManager.grill_capacity,
@@ -880,5 +887,5 @@ func _emit_state() -> void:
 		"max_buns": MAX_BUN_SLOTS,
 		"buns": buns,
 		"feedback_msg": status_feedback_msg,
-		"order": GameManager.current_customer_order
+		"suits_ticket": suits
 	})

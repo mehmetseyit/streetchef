@@ -1,21 +1,25 @@
-"""The square. Godot (x, z) = Blender (x, -y). Lots tile exactly: no overlaps, no gaps.
+"""The square and its two side streets. Godot (x, z) = Blender (x, -y).
+Lots tile exactly: no overlaps, no gaps.
 
-      x -3.4        -1.4                         4.6
- z -8.9  +--bistro--+
-         |  alley   |
- z -2.35 |          +---peach---mint---hotel---+
-   west  |            c a r t                  |  east
-   shops |      sidewalk (y = 0)               |  cafes
- z  2.2  |     +--- cobbled street -0.07 --+   |
- z  7.0  |     +---------------------------+   |
- z  9.4  +------------south shops--------------+
+  x -11.5   -7.5   -3.5                              8.5      13
+  z -12  +--laverie--bistro--+
+   METRO |  corner           |
+  z -8.5 +-------+   side    |
+                 |   street  +--coiffeur-peach-mint-hotel-cinema--+  z -2.35
+            west |                    c a r t                     | east
+           shops |                sidewalk (y = 0)                | cafes
+                 |     +---- cobbled square -0.07, fountain ---+  |
+                 |     +---------------------------------------+  +-------+  z 13.5
+                 |                                                   TRAM |
+  z 17.5         +------------------ south shops -------------------------+
 """
 import sys, os, random; sys.path.insert(0, os.path.dirname(__file__))
 from kit import *
 reset()
 rnd = random.Random(1337)
-X0, X1, ZN, ZS, ZA, XA = -3.4, 4.6, -2.35, 9.4, -8.9, -1.4
-SX0, SX1, SZ0, SZ1, SY = -1.9, 3.5, 2.2, 7.0, -0.07
+X0, X1, ZN, ZS, ZA, XA = -7.5, 8.5, -2.35, 17.5, -12.0, -3.5   # square, end of the side street, its east wall
+XW, ZW, XE, ZE = -11.5, -8.5, 13.0, 13.5                        # the two street ends: metro (west), tram (east)
+SX0, SX1, SZ0, SZ1, SY = -4.8, 6.0, 3.4, 12.4, -0.07            # cobbled area
 INSTANCES = []
 
 # --- textures (tiny, tiling, shared) ----------------------------------------------------
@@ -121,7 +125,27 @@ A.append(move(pane(.41, .60, (0, 0, 0), "#26343B", "Clay"), rot=(-11, 0, 0), loc
 def onboard(o, z): return move(o, rot=(-11, 0, 0), loc=(0, -.1255 + (z - .43) * .194, z))
 A += [onboard(text("HOT", .13, (0, 0, 0), "#F6C33C"), .62), onboard(text("DOGS", .12, (0, 0, 0), "#F2ECE0"), .49), onboard(pane(.26, .012, (0, 0, 0), "#8FE6CB", "Clay"), .40), onboard(text("$ 5", .11, (0, 0, 0), "#8FE6CB"), .30)]
 aframe = join("AFrame", A)
-hide_template([trunk, canopy, pot, bush, lamp, table, aframe])
+HT = [lathe([(0, 1.028), (.330, 1.028), (.345, 1.040), (.345, 1.062), (.330, 1.074), (0, 1.074)], 18, col=WL, mat="Wood"),
+      lathe([(.030, .03), (.030, 1.03)], 8, col=IRON, mat="Gloss"), lathe([(.230, 0), (.230, .018), (.060, .045), (.030, .060)], 14, col=IRON, mat="Gloss")]
+HT.append(lathe([(.040, 1.074), (.046, 1.150), (.038, 1.150), (0, 1.140)], 10, (.02, .05, 0), "#C9CED2", mat="Metal"))   # napkin tin
+HT.append(box((.052, .052, .060), (.02, .05, 1.165), "#FFFDF6", bevel=.006, rot=(0, 0, 20)))
+hightable = join("HighTable", HT)
+BN = [box((1.50, .085, .035), (0, -.17 + k * .105, .445), shade(WL, (.04, -.04, .02, -.02)[k]), bevel=.005, mat="Wood") for k in range(4)]
+BN += [box((1.50, .032, .085), (0, .215 + k * .030, .590 + k * .115), shade(WL, (.03, -.03, .02)[k]), bevel=.005, rot=(-14, 0, 0), mat="Wood") for k in range(3)]
+for sx in (-1, 1):
+    BN += [box((.045, .045, .43), (sx * .62, -.15, .215), IRON, bevel=.005, mat="Gloss"), box((.045, .045, .43), (sx * .62, .15, .215), IRON, bevel=.005, mat="Gloss"),
+           box((.045, .40, .030), (sx * .62, 0, .418), IRON, mat="Gloss"), box((.045, .030, .46), (sx * .62, .255, .640), IRON, rot=(-14, 0, 0), mat="Gloss")]
+bench = join("Bench", BN)
+ST_ = "#CDBFA8"
+FN = [lathe([(1.36, 0), (1.36, .10), (1.28, .12), (1.24, .36), (1.34, .40), (1.34, .48), (1.12, .48), (1.10, .20), (0, .20)], 28, col=ST_, cols=[shade(ST_, -.12), ST_, shade(ST_, -.05), ST_, shade(ST_, .06), shade(ST_, .10), shade(ST_, -.12), "#4E97A8"]),
+      lathe([(1.105, .385), (0, .385)], 28, col="#7CC4D2", mat="Gloss"),
+      lathe([(.24, .20), (.24, .42), (.13, .52), (.11, .95), (.17, 1.02), (.52, 1.14), (.55, 1.20), (.47, 1.20), (.10, 1.12), (.08, 1.42), (.12, 1.47), (.07, 1.58), (0, 1.62)], 18, col=ST_)]
+FN.append(lathe([(.46, 1.175), (0, 1.175)], 18, col="#7CC4D2", mat="Gloss"))
+for k in range(6):
+    a = math.tau * k / 6; ca, sa = math.cos(a), math.sin(a)
+    FN.append(tube([(ca * .50, sa * .50, 1.19), (ca * .66, sa * .66, 1.16), (ca * .76, sa * .76, .85), (ca * .80, sa * .80, .39)], .018, 5, "#BFE8F0", "Gloss", ends=False))
+fountain = join("Fountain", FN)
+hide_template([trunk, canopy, pot, bush, lamp, table, aframe, hightable, bench, fountain])
 
 # --- architecture ------------------------------------------------------------------------
 GLASS, GLASS_UP = "#5E8CA3", "#4F7990"
@@ -209,49 +233,69 @@ def shopfront(w, trim, frame, door_x, dw=.86, dh=2.02, sill=.46, top=2.18, open_
         for k in range(1, n): Q.append(box((.035, .036, h - .14), (c - bw / 2 + bw * k / n, -.030, (top + sill) / 2), frame, skip="zZY"))
         Q.append(box((bw - .14, .030, .030), (c, -.027, top - .42), frame, skip="xXY")); Q.append(box((bw, .022, sill - .34), (c, -.011, .22 + (sill - .30) / 2), shade(trim, -.10), skip="Yz"))
     return Q
+def gateway(w, h, frame, glow="#F2B25C"):
+    """Big open entrance people stream in and out of."""
+    Q = [pane(w, h, (0, -.012, h / 2), "#2C211B", "Clay"), picture_frame(w + .30, h + .30, .15, .12, (0, 0, h / 2 + .012), frame)]
+    for k in range(3): Q.append(pane(w * .62, .05, (0, -.020, .20 + k * .16), shade("#4A3A2E", .10 * k), "Clay"))
+    Q.append(pane(w * .70, .16, (0, -.020, h - .22), glow, "Glow"))
+    return Q
+def row(xs, z, w, h, sill, frame=None, flowers=()):
+    return [(x, z, w, h, dict(frame=frame or CR, sill=sill, flowers=k in flowers)) for k, x in enumerate(xs)]
 F = dict(flowers=True); CR = "#F5F0E6"
 # west side, facing +X (local +x = north)
 OR, TE, OC, SG = "#F0932E", "#2C7D92", "#D9A02E", "#7E9C6A"
-building("Boulangerie", X0, 1.70, 90, 4.4, 3.0, 2.95, 2.5, OR, "#D87A18", "#F4DDB8", roof="#A8502F", sign="BOULANGERIE", front=shopfront(4.4, "#D87A18", "#FCE9CC", .15, open_=True) + awning(1.35, 1.35, 2.42, "#E5573D", "#FFF6E6", .50, .22, 6) + awning(-1.27, 1.35, 2.42, "#E5573D", "#FFF6E6", .50, .22, 6),
+building("Boulangerie", X0, 2.10, 90, 4.4, 3.0, 2.95, 2.5, OR, "#D87A18", "#F4DDB8", roof="#A8502F", sign="BOULANGERIE", front=shopfront(4.4, "#D87A18", "#FCE9CC", .15, open_=True) + awning(1.35, 1.35, 2.42, "#E5573D", "#FFF6E6", .50, .22, 6) + awning(-1.27, 1.35, 2.42, "#E5573D", "#FFF6E6", .50, .22, 6),
          wins=[(x, 4.10, .72, 1.12, dict(frame=CR, sill="#D68C58", flowers=True)) for x in (-1.35, 0, 1.35)], chim=(1.2, 1.9, 5.7))
-building("Confiserie", X0, -2.55, 90, 4.1, 3.0, 2.85, 3.0, TE, "#1E5E70", "#FFFFFF", "Brick", roof="#4E5A66", sign="CONFISERIE", front=shopfront(4.1, "#1E5E70", "#D9EEF2", -.9, dcol="#E8C15A"),
+building("Confiserie", X0, -2.15, 90, 4.1, 3.0, 2.85, 3.0, TE, "#1E5E70", "#FFFFFF", "Brick", roof="#4E5A66", sign="CONFISERIE", front=shopfront(4.1, "#1E5E70", "#D9EEF2", -.9, dcol="#E8C15A"),
          wins=[(x, 4.25, .72, 1.16, dict(frame=CR, sill="#CDBBA2", flowers=x == 0)) for x in (-1.3, 0, 1.3)])
-building("Fromagerie", X0, -6.75, 90, 4.3, 3.0, 2.95, 2.4, OC, "#A87618", "#F2DFC0", roof="#A8502F", sign="FROMAGERIE", front=shopfront(4.3, "#A87618", "#FFF2D2", .9),
+building("Fromagerie", X0, -6.35, 90, 4.3, 4.0, 2.95, 2.4, OC, "#A87618", "#F2DFC0", roof="#A8502F", sign="FROMAGERIE", front=shopfront(4.3, "#A87618", "#FFF2D2", .9),
          wins=[(x, 4.05, .72, 1.10, dict(frame=CR, sill="#D68C58", shutters="#5E8C76")) for x in (-1.25, 1.25)], chim=(-1.2, 1.9, 5.6))
-building("Galerie", X0, 6.65, 90, 5.5, 3.0, 3.0, 2.9, SG, "#587546", "#F0D2B4", roof="#4E5A66", sign="GALERIE D'ART", front=shopfront(5.5, "#587546", "#F3F0DF", 0),
+building("Galerie", X0, 7.05, 90, 5.5, 3.0, 3.0, 2.9, SG, "#587546", "#F0D2B4", roof="#4E5A66", sign="GALERIE D'ART", front=shopfront(5.5, "#587546", "#F3F0DF", 0),
          wins=[(x, 4.35, .74, 1.16, dict(frame=CR, sill="#D68C58", flowers=x != 0)) for x in (-1.75, 0, 1.75)])
-# end of the alley, facing +Z
-building("Bistro", (X0 + XA) / 2, ZA, 0, XA - X0, 2.6, 2.75, 2.3, "#E57E5B", "#C45E3E", "#F0AC84", roof="#A8502F", rtype="g", rh=1.15, sign="BISTRO", front=shopfront(2.0, "#C45E3E", "#FBE6CC", .32, dw=.74),
-         wins=[(0, 3.85, .74, 1.10, dict(frame="#5A4438", sill="#D68C58", flowers=True))])
+building("Pharmacie", X0, 11.65, 90, 3.7, 3.0, 2.90, 2.6, "#5FA88C", "#3C7A64", "#F1E6D2", roof="#A8502F", sign="PHARMACIE", front=shopfront(3.7, "#3C7A64", "#F2F7F0", -.7, dcol="#D9E8DE"), wins=row((-1.1, 0, 1.1), 4.15, .70, 1.10, "#D68C58", flowers=(1,)))
+building("Musique", X0, 15.50, 90, 4.0, 3.0, 2.95, 2.9, "#3F4C7A", "#2B355A", "#FFFFFF", "Brick", roof="#4E5A66", sign="MUSIQUE", sign_col="#FFD36B", front=shopfront(4.0, "#2B355A", "#E9ECF6", .9, open_=True), wins=row((-1.2, 0, 1.2), 4.35, .72, 1.14, "#CDBBA2"), chim=(1.0, 1.9, 5.8))
+# side street: far wall facing +Z, metro facing +X
+building("Bistro", (X0 + XA) / 2, ZA, 0, 4.0, 2.6, 2.75, 2.3, "#E57E5B", "#C45E3E", "#F0AC84", roof="#A8502F", rtype="g", rh=1.35, sign="BISTRO", front=shopfront(4.0, "#C45E3E", "#FBE6CC", .32, open_=True),
+         wins=row((-1.1, 0, 1.1), 3.85, .74, 1.10, "#D68C58", "#5A4438", (0, 2)))
+building("Laverie", (XW + X0) / 2, ZA, 0, 4.0, 2.6, 2.85, 2.5, "#6FA9C4", "#46809C", "#F0E4D0", roof="#4E5A66", sign="LAVERIE", front=shopfront(4.0, "#46809C", "#F2F8FA", -.8), wins=row((-1.1, 0, 1.1), 4.05, .70, 1.08, "#D68C58"))
+building("Metro", XW, (ZA + ZW) / 2, 90, 3.5, 3.0, 3.10, 2.3, "#B9B0A0", "#8A8070", "#E6D8C2", roof="#4E5A66", sign="METRO", sign_col="#FFE08A", front=gateway(2.3, 2.45, "#6E6558"), wins=row((-.95, .95), 4.25, .70, 1.00, "#CDBBA2"))
 # north row behind the cart, facing +Z
 PE, MI, HO = "#F0A07A", "#7DBBA3", "#F3C76B"
 alley = []
-for k, yy in enumerate((1.2, 3.1, 5.0)):  # windows on the wall that lines the alley
-    for z, fl in ((1.55, False), (3.75, k == 1)):
+for k, yy in enumerate((1.2, 3.1, 5.0, 6.9, 8.6)):  # windows on the wall that lines the side street
+    for z, fl in ((1.55, False), (3.75, k % 2 == 1)):
         W_ = window(0, z, .66, 1.05, "#6A5044", "#D68C58", flowers=fl)
         for o in W_: xform(o.data, (0, 0, 0), (0, 0, -90)); xform(o.data, (-1.05, yy, 0))
         alley += W_
-building("Peach", XA + 1.05, ZN, 0, 2.1, 6.55, 2.65, 2.7, PE, "#D07C58", shade(PE, .10), roof="#A8502F", rtype="g", rh=1.2, front=window(-.1, 1.42, 1.15, 1.10, "#6A5044", "#D68C58") + awning(-.1, 1.55, 2.30, "#5FAE95", "#FBF2E4", .48, .22, 7),
-         wins=[(x, 3.90, .58, 1.12, dict(frame="#6A5044", sill="#D68C58", flowers=True)) for x in (-.48, .48)], extra=alley)
+building("Coiffeur", XA + 1.05, ZN, 0, 2.1, ZN - ZA, 2.80, 2.75, "#D98CA0", "#A85C72", "#F3DCD6", roof="#4E5A66", rtype="g", rh=1.15, sign="COIFFEUR", front=shopfront(2.1, "#A85C72", "#FFF1F2", .40, dw=.76, dcol="#F2E3CE"), wins=row((-.48, .48), 4.05, .58, 1.10, "#D68C58", "#6A5044", (1,)), extra=alley)
+building("Peach", -.35, ZN, 0, 2.1, 3.0, 2.65, 2.7, PE, "#D07C58", shade(PE, .10), roof="#A8502F", rtype="g", rh=1.2, front=window(-.1, 1.42, 1.15, 1.10, "#6A5044", "#D68C58") + awning(-.1, 1.55, 2.30, "#5FAE95", "#FBF2E4", .48, .22, 7),
+         wins=[(x, 3.90, .58, 1.12, dict(frame="#6A5044", sill="#D68C58", flowers=True)) for x in (-.48, .48)])
 building("MintCafe", 1.70, ZN, 0, 2.0, 3.0, 2.60, 3.0, MI, "#5A977F", shade(MI, .08), roof="#4E5A66", sign="CAFE", front=shopfront(2.0, "#5A977F", "#F0F6EC", .36, dw=.78, dcol="#A85A30"),
          wins=[(x, 3.95, .56, 1.14, dict(frame="#6A5044", sill="#D68C58", flowers=True)) for x in (-.47, .47)], chim=(.5, 2.0, 6.0))
 building("Hotel", 3.65, ZN, 0, 1.9, 3.0, 2.75, 2.5, HO, "#D29A3C", shade(HO, .10), roof="#A8502F", rtype="g", rh=1.25, sign="HOTEL", sign_col="#FFE9B8", front=door(-.30, .86, 2.02, "#7A3E1E", "#FBEBD0") + window(.52, 1.35, .40, 1.05, "#6A5044", "#D68C58"),
          wins=[(x, 3.95, .54, 1.12, dict(frame="#6A5044", sill="#D68C58", flowers=True)) for x in (-.44, .44)])
+building("Cinema", 6.55, ZN, 0, 3.9, 3.0, 3.15, 2.9, "#8E3B46", "#C99A3C", "#F0D9B8", roof="#A8502F", sign="CINEMA", sign_col="#FFE08A",
+         front=gateway(1.9, 2.25, "#C99A3C") + window(-1.42, 1.45, .62, 1.30, "#C99A3C", "#C99A3C") + window(1.42, 1.45, .62, 1.30, "#C99A3C", "#C99A3C") + awning(0, 3.4, 2.62, "#C99A3C", "#FFF6E6", .70, .16, 9), wins=row((-1.2, 0, 1.2), 4.55, .72, 1.12, "#D68C58"))
 # east side, facing -X (local +x = south)
 building("CafePlace", X1, .525, -90, 5.75, 3.2, 2.85, 2.8, "#4C8052", "#2F5B37", "#FFFFFF", "Brick", roof="#4E5A66", sign="CAFE DE LA PLACE", front=shopfront(5.75, "#2F5B37", "#EFE8D2", .80, open_=True) + awning(-1.30, 2.7, 2.44, "#D9432F", "#FFF6E6", .70, .30, 9) + awning(2.05, 1.30, 2.44, "#D9432F", "#FFF6E6", .70, .30, 5),
          wins=[(x, 4.15, .74, 1.16, dict(frame=CR, sill="#CDBBA2")) for x in (-1.95, -.65, .65, 1.95)], chim=(-1.6, 2.0, 5.9))
 building("BistroJardin", X1, 6.40, -90, 6.0, 3.2, 2.95, 2.4, "#A8404A", "#7A2832", "#F2E3CE", roof="#A8502F", sign="BISTRO LE JARDIN", front=shopfront(6.0, "#7A2832", "#F6E6D2", 0),
          wins=[(x, 4.05, .72, 1.08, dict(frame="#6A5044", sill="#D68C58", flowers=x in (-.75, .75))) for x in (-2.2, -.75, .75, 2.2)])
+building("Gymnase", X1, 11.45, -90, 4.1, 4.5, 3.0, 2.5, "#D9773A", "#A8541F", "#FFFFFF", "Brick", roof="#4E5A66", sign="GYMNASE", front=shopfront(4.1, "#A8541F", "#FFF0E0", -.8, open_=True), wins=row((-1.25, 0, 1.25), 4.2, .72, 1.12, "#CDBBA2"))
+building("Tram", XE, (ZE + ZS) / 2, -90, 4.0, 3.0, 3.10, 2.2, "#A9B3A6", "#6F7D6C", "#E9DCC6", roof="#A8502F", sign="TRAM", sign_col="#FFE08A", front=gateway(2.6, 2.45, "#566252"), wins=row((-1.1, 1.1), 4.2, .72, 1.0, "#CDBBA2"))
 # south row, facing -Z: kept low so the afternoon sun reaches the cart (local +x = west)
 for nm, cx, w, sh_, tr, up, um, rf, sg, aw, dx in (
-    ("Patisserie", -2.05, 2.7, "#E9826E", "#C05A48", "#F6E6D0", "Clay", "#4E5A66", "PATISSERIE", "#F28C78", -.50),
-    ("Librairie", .65, 2.7, "#4F7F5C", "#345A40", "#FFFFFF", "Brick", "#A8502F", "LIBRAIRIE", "#4C8A62", .50),
-    ("Fleuriste", 3.30, 2.6, "#8A74AC", "#624F80", "#F3E2CC", "Clay", "#4E5A66", "FLEURISTE", "#9C86BE", -.45)):
+    ("Epicerie", -5.95, 3.1, "#6E9A4E", "#4A7032", "#F4E8D0", "Clay", "#A8502F", "EPICERIE", "#7FAE5C", .60),
+    ("Patisserie", -3.05, 2.7, "#E9826E", "#C05A48", "#F6E6D0", "Clay", "#4E5A66", "PATISSERIE", "#F28C78", -.50),
+    ("Librairie", -.35, 2.7, "#4F7F5C", "#345A40", "#FFFFFF", "Brick", "#A8502F", "LIBRAIRIE", "#4C8A62", .50),
+    ("Fleuriste", 2.30, 2.6, "#8A74AC", "#624F80", "#F3E2CC", "Clay", "#4E5A66", "FLEURISTE", "#9C86BE", -.45),
+    ("Theatre", 6.05, 4.9, "#A33E52", "#6E2636", "#F2E3CE", "Clay", "#A8502F", "THEATRE", "#C24A60", 0),
+    ("Tailleur", 10.75, 4.5, "#4A7C94", "#30586C", "#FFFFFF", "Brick", "#4E5A66", "TAILLEUR", "#5C94AE", -.9)):
     building(nm, cx, ZS, 180, w, 3.0, 2.80, 1.55, sh_, tr, up, um, roof=rf, rtype="g" if nm != "Librairie" else "x", rh=.95, sign=sg, front=shopfront(w, tr, "#F6EFE0", dx, dw=.78) + awning(0, w - .5, 2.34, aw, "#FFF6E6", .52, .22, 8),
              wins=[(x, 3.62, .60, .86, dict(frame=CR, sill="#D68C58", flowers=nm != "Librairie")) for x in (-.62, .62)])
 # drainpipes and hanging signs
 Q = []
-for x in (.70, 2.70):
+for x in (.70, 2.70, 4.60, -1.40):
     Q.append(cyl(.038, .038, 5.2, (x, -(ZN + .23), 2.6), "#7E868C", 8, mat="Gloss"))
     for z in (.5, 2.05, 3.4, 4.8): Q.append(cyl(.050, .050, .05, (x, -(ZN + .23), z), "#666E74", 8, mat="Gloss", closed=True)); Q.append(box((.03, .22, .03), (x, -(ZN + .11), z), "#666E74"))
 def hanging(x, z, y, col, kind):
@@ -269,7 +313,7 @@ def hanging(x, z, y, col, kind):
             o = [blob([("c", (-.085, 0, 0), (.085, 0, 0), .048)], "#E09A48", 90, voxel=.012, smooth=1), move(sausage_part(.25, .026, "#B8402A", "Clay", 8, 0), (0, -.034, .008))]
         for a in o: xform(a.data, (0, 0, 0), (0, 0, 90 * s)); xform(a.data, (c[0] + s * .040, c[1], c[2])); R.append(a)
     return R
-Q += hanging(XA + .12, ZN, 2.55, "#C87A48", "dog") + hanging(2.52, ZN, 2.95, "#E07848", "cup")
+Q += hanging(-1.28, ZN, 2.55, "#C87A48", "dog") + hanging(2.52, ZN, 2.95, "#E07848", "cup")
 join("StreetFittings", Q)
 
 # --- ground: rolled-edge paving, one mesh per surface, no hidden faces ----------------------------
@@ -296,29 +340,35 @@ def paving(name, regions):
     return join(name, [finish(me, "#FFFFFF", "Clay", None, face_cols=C)], weighted=True)
 SW = ["#C6B39A", "#BCA98F", "#CDBCA4", "#C1AE96"]; CO = ["#9C948B", "#8D857D", "#A79F95", "#857C74", "#958A7E"]
 sw = lambda x0, x1, z0, z1: (x0, x1, z0, z1, 0.0, .74, .58, .014, .016, .022, SW, "#8F7E6B")
-paving("Sidewalk", [sw(X0, X1, ZN, SZ0 - .14), sw(X0, XA, ZA, ZN), sw(X0, SX0 - .14, SZ0 - .14, SZ1 + .14), sw(SX1 + .14, X1, SZ0 - .14, SZ1 + .14), sw(X0, X1, SZ1 + .14, ZS)])
+paving("Sidewalk", [sw(XA, X1, ZN, SZ0 - .14), sw(X0, XA, ZA, SZ0 - .14), sw(XW, X0, ZA, ZW), sw(X0, SX0 - .14, SZ0 - .14, SZ1 + .14), sw(SX1 + .14, X1, SZ0 - .14, SZ1 + .14), sw(X0, X1, SZ1 + .14, ZS), sw(X1, XE, ZE, ZS)])
 paving("Cobbles", [(SX0, SX1, SZ0, SZ1, SY, .37, .255, .016, .020, .030, CO, "#5F574F")])
 cb = []
 kerb = lambda x0, x1, z0, z1, n, ax: [box(((x1 - x0) / (n if ax == 0 else 1) - .010 * (ax == 0), (z1 - z0) / (n if ax else 1) - .010 * (ax == 1), .15), ((x0 + (x1 - x0) * (k + .5) / n) if ax == 0 else (x0 + x1) / 2, -((z0 + (z1 - z0) * (k + .5) / n) if ax else (z0 + z1) / 2), -.063), ["#B5A58F", "#AC9C86"][k % 2], bevel=.016, skip="z") for k in range(n)]
-cb += kerb(SX0 - .14, SX1 + .14, SZ0 - .14, SZ0, 8, 0) + kerb(SX0 - .14, SX1 + .14, SZ1, SZ1 + .14, 8, 0) + kerb(SX0 - .14, SX0, SZ0, SZ1, 7, 1) + kerb(SX1, SX1 + .14, SZ0, SZ1, 7, 1)
+cb += kerb(SX0 - .14, SX1 + .14, SZ0 - .14, SZ0, 16, 0) + kerb(SX0 - .14, SX1 + .14, SZ1, SZ1 + .14, 16, 0) + kerb(SX0 - .14, SX0, SZ0, SZ1, 13, 1) + kerb(SX1, SX1 + .14, SZ0, SZ1, 13, 1)
 join("Kerbs", cb, weighted=True)
 def floor(n, x0, x1, z0, z1, top):
     c = slab(x0, x1, -z1, -z0, top - .5, top, "#FFFFFF"); c.name = "Floor_" + n + "-convcolonly"
-floor("street", SX0, SX1, SZ0, SZ1, SY); floor("n", X0 - 1, X1 + 1, ZN - 1, SZ0, 0); floor("alley", X0 - 1, XA + 1, ZA - 1, ZN - 1, 0); floor("w", X0 - 1, SX0, SZ0, SZ1, 0); floor("e", SX1, X1 + 1, SZ0, SZ1, 0); floor("s", X0 - 1, X1 + 1, SZ1, ZS + 1, 0)
+floor("street", SX0, SX1, SZ0, SZ1, SY); floor("n", XW - 1, X1 + 1, ZA - 1, SZ0, 0); floor("w", X0 - 1, SX0, SZ0, SZ1, 0); floor("e", SX1, X1 + 1, SZ0, SZ1, 0); floor("s", X0 - 1, XE + 1, SZ1, ZS + 1, 0)
 
 # --- dressing ----------------------------------------------------------------------------
 def solid(x, z, r, h):
     c = lathe([(0, 0), (r, 0), (r, h), (0, h)], 8, (0, 0, 0), "#FFFFFF"); c.location = (x, -z, 0); c.name = f"Col_{len(bpy.data.objects)}-convcolonly"
-for x, z, r in ((-1.55, 7.52, 20), (3.35, 7.52, 160)):
+def block(x, z, y, w, d, h, r=0):
+    c = box((w, d, h), (0, 0, h / 2), "#FFFFFF"); c.location = (x, -z, y); c.rotation_euler = (0, 0, math.radians(r)); c.name = f"Col_{len(bpy.data.objects)}-convcolonly"
+for x, z, r in ((-6.05, 4.9, 20), (7.15, 4.6, 160), (-3.4, 13.5, 75), (4.6, 13.5, 210), (-5.9, -4.6, 300)):
     place([trunk], x, z, rot=r); place([canopy], x, z, rot=r); solid(x, z, .20, 2.6)
-for x, z, s in ((-3.08, 3.35, 1.0), (-3.08, -.10, .95), (-1.12, -2.02, .9), (2.95, -2.02, .9) if False else (4.30, -2.02, 1.0), (-3.08, -4.5, .95), (4.30, 2.10, .95), (-3.05, 9.05, 1.0), (.62, 9.10, .85), (4.25, 9.05, 1.0)):
+for x, z, s in ((-7.18, .55, 1.0), (-7.18, 3.70, 1.0), (-7.18, -4.15, .95), (-3.18, -2.02, .9), (4.35, -2.02, .95), (8.18, -2.02, 1.0), (8.18, 3.35, .95), (8.18, 9.45, 1.0), (-7.18, 9.85, 1.0), (-7.15, 17.15, 1.0), (-1.72, 17.2, .85), (3.62, 17.2, .9), (12.65, 17.15, 1.0), (-3.85, -11.65, .95), (-7.6, -11.7, .9)):
     place([pot, bush], x, z, rot=rnd.uniform(0, 360), s=s); solid(x, z, .24 * s, 1.0)
-for x, z in ((4.0, 2.62), (-2.42, 6.75), (.90, 7.45)):
+for x, z in ((-5.35, 2.85), (6.55, 2.85), (-5.35, 12.95), (6.55, 12.95), (.60, 13.2), (-3.95, -6.2), (-7.95, -8.95), (9.2, 13.95)):
     place([lamp], x, z); solid(x, z, .15, 3.0)
-for x, z, r, y in ((2.35, 3.70, -14, SY), (-1.0, 8.80, 0, 0), (2.15, 8.80, 0, 0), (-2.98, 5.0, 90, 0)):
-    place([table], x, z, y, rot=r)
-    c = box((1.62, .66, .80), (0, 0, .4), "#FFFFFF"); c.location = (x, -z, y); c.rotation_euler = (0, 0, math.radians(r)); c.name = f"Col_{len(bpy.data.objects)}-convcolonly"
-place([aframe], -1.55, .98, rot=-14); c = box((.52, .36, .85), (0, 0, .42), "#FFFFFF"); c.location = (-1.55, -.98, 0); c.rotation_euler = (0, 0, math.radians(-14)); c.name = "Col_aframe-convcolonly"
+for x, z, r, y in ((7.55, -.60, 90, 0), (7.55, 6.6, 90, 0), (7.55, 8.3, 90, 0), (-6.55, 7.1, 90, 0), (-2.9, 16.4, 0, 0), (2.2, 16.4, 0, 0), (-6.60, -11.35, 0, 0)):
+    place([table], x, z, y, rot=r); block(x, z, y, 1.62, .66, .80, r)
+for x, z, y in ((2.95, 1.75, 0), (4.35, .55, 0), (4.70, 2.35, 0), (-2.95, 1.95, 0), (-4.25, .60, 0), (3.55, 4.60, SY), (-3.35, 4.85, SY)):
+    place([hightable], x, z, y, rot=rnd.uniform(0, 360)); solid(x, z, .34, 1.07)
+for x, z, r in ((-6.75, 11.0, 90), (-6.75, 13.6, 90), (7.85, 12.6, -90), (.60, 14.3, 180), (-6.95, -7.2, 90)):
+    place([bench], x, z, rot=r); block(x, z, 0, 1.5, .55, .85, r)
+place([fountain], .60, 8.7, SY); solid(.60, 8.7, 1.38, 1.0)
+place([aframe], -1.62, 1.02, rot=-14); block(-1.62, 1.02, 0, .52, .36, .85, -14)
 for o in INSTANCES: bpy.data.objects.remove(o)
 # clouds (moved by code)
 for k, (x, z, y, s) in enumerate(((-9, -26, 13, 1.5), (3, -30, 15.5, 1.8), (13, -25, 13.5, 1.4), (-14, -18, 11.5, 1.2), (-8, 30, 13, 1.6), (9, 28, 14, 1.4))):
@@ -331,5 +381,5 @@ for k, (x, z, y, s) in enumerate(((-9, -26, 13, 1.5), (3, -30, 15.5, 1.8), (13, 
         ob = bpy.data.objects.new("c", (tmpl0 if k % 2 else cl_b).data); bpy.context.collection.objects.link(ob)
     if k == 1: cl_b = cl
     ob.name = f"Cloud_{k}"; ob.location = (x, -z, y); ob.scale = (s, s, s)
-bake_ao(dist=.45, strength=.42, rays=10)
+bake_ao(dist=.45, strength=.42, rays=9)
 save("town")

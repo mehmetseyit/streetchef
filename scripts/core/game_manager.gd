@@ -17,8 +17,10 @@ signal money_changed(new_amount: float)
 signal day_time_updated(current_time: float, max_time: float)
 signal day_started(day_num: int, modifier: Dictionary)
 signal day_ended(summary_data: Dictionary)
-signal order_created(order: Dictionary)
-signal order_served(is_correct: bool, tip: float, quality_label: String)
+signal day_part_changed(part: int)
+signal ticket_opened(ticket: Dictionary)
+signal item_served(ticket: Dictionary, result: Dictionary) ## result: ok, paid, tip, quality, match
+signal tickets_changed()
 signal upgrades_changed()
 
 var current_state: GameState = GameState.MAIN_MENU
@@ -46,24 +48,30 @@ var has_lanterns: bool = false
 var owned_awnings: Array = ["coral_stripe"]
 var owned_woods: Array = ["honey_oak"]
 
-# Zero-stress Day Loop: 120 seconds of relaxed service
-var day_duration: float = 120.0
+# A day is four parts of six minutes, 07:00 to 23:00. The game saves whenever a part begins.
+const DAY_PARTS := ["morning", "lunch", "afternoon", "night"]
+const PART_SECONDS := 360.0
+const PART_HOURS := 4.0
+const OPENING_HOUR := 7.0
+var day_duration: float = PART_SECONDS * DAY_PARTS.size()
 var time_elapsed: float = 0.0
+var day_part: int = 0
 var is_day_active: bool = false
 
 # Daily Statistics
 var daily_served_count: int = 0
 var daily_earnings: float = 0.0
 
-var current_modifier: Dictionary = {
-	"id": "sunny_festival",
-	"title": "☀️ Güneşli Festival (+%20 Bahşiş)",
-	"tip_bonus": 0.20,
-	"bun_bonus": 0.0,
-	"shop_discount": 0.0
-}
+const MODIFIERS := [
+	{"id": "sunny_festival", "tip_bonus": 0.20, "bun_bonus": 0.0, "shop_discount": 0.0},
+	{"id": "cozy_rain", "tip_bonus": 0.15, "bun_bonus": 3.0, "shop_discount": 0.0},
+	{"id": "wholesale_discount", "tip_bonus": 0.05, "bun_bonus": 0.0, "shop_discount": 0.25}
+]
+var current_modifier: Dictionary = MODIFIERS[0]
 
-var current_customer_order: Dictionary = {}
+## Open orders, oldest first: {id, slot, person, items: [{bun, sauces, garnishes, done}], tip}
+var tickets: Array[Dictionary] = []
+var _next_ticket_id: int = 1
 var is_cooking_station_active: bool = false
 
 func _ready() -> void:
@@ -82,6 +90,17 @@ func _process(delta: float) -> void:
 			day_time_updated.emit(time_elapsed, day_duration)
 			if time_elapsed >= day_duration:
 				end_day()
+			elif int(time_elapsed / PART_SECONDS) != day_part:
+				_enter_part(int(time_elapsed / PART_SECONDS))
+
+## Time of day in hours, e.g. 13.5 = 13:30.
+func clock_hours() -> float:
+	return OPENING_HOUR + time_elapsed / PART_SECONDS * PART_HOURS
+
+func _enter_part(part: int) -> void:
+	day_part = part
+	SaveSystem.save_game(get_current_save_dict())
+	day_part_changed.emit(part)
 
 func change_state(new_state: GameState) -> void:
 	current_state = new_state
@@ -90,7 +109,6 @@ func change_state(new_state: GameState) -> void:
 func start_new_game() -> void:
 	var defaults := SaveSystem.get_default_data()
 	apply_loaded_data(defaults)
-	SaveSystem.save_game(get_current_save_dict())
 	upgrades_changed.emit()
 	money_changed.emit(money)
 	start_day()
@@ -111,133 +129,127 @@ func toggle_pause() -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 func start_day() -> void:
-	time_elapsed = 0.0
-	daily_served_count = 0
-	daily_earnings = 0.0
+	time_elapsed = day_part * PART_SECONDS
+	if day_part == 0:
+		daily_served_count = 0
+		daily_earnings = 0.0
+	tickets.clear()
+	tickets_changed.emit()
 	is_day_active = true
 	_roll_daily_modifier()
 	change_state(GameState.GAMEPLAY_ROAM)
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	day_started.emit(current_day, current_modifier)
-	print("[GameManager] Gün %d Başladı! Etkinlik: %s" % [current_day, current_modifier["title"]])
+	_enter_part(day_part)
 
 func _roll_daily_modifier() -> void:
-	var modifiers := [
-		{
-			"id": "sunny_festival",
-			"title": "☀️ Güneşli Sokak Festivali (+%20 Bahşiş)",
-			"tip_bonus": 0.20,
-			"bun_bonus": 0.0,
-			"shop_discount": 0.0
-		},
-		{
-			"id": "cozy_rain",
-			"title": "🌧️ Huzurlu Yağmur (+$3 Sıcak Ekmek Bonusu)",
-			"tip_bonus": 0.15,
-			"bun_bonus": 3.0,
-			"shop_discount": 0.0
-		},
-		{
-			"id": "wholesale_discount",
-			"title": "🏷️ Toptancı Pazarı (%25 Geliştirme İndirimi)",
-			"tip_bonus": 0.05,
-			"bun_bonus": 0.0,
-			"shop_discount": 0.25
-		}
-	]
-	current_modifier = modifiers[randi() % modifiers.size()]
+	current_modifier = MODIFIERS.pick_random()
 
 func end_day() -> void:
 	is_day_active = false
 	is_cooking_station_active = false
 	AudioManager.set_sizzle_active(false)
+	tickets.clear()
+	tickets_changed.emit()
 	change_state(GameState.DAY_SUMMARY)
 	var summary := {
 		"day": current_day,
-		"event": current_modifier["title"],
+		"event": current_modifier["id"],
 		"customers_served": daily_served_count,
 		"total_earned": daily_earnings,
 		"total_money": money
 	}
 	current_day += 1
+	day_part = 0
+	daily_served_count = 0
+	daily_earnings = 0.0
 	SaveSystem.save_game(get_current_save_dict())
 	day_ended.emit(summary)
 
-func register_order(order: Dictionary) -> void:
-	current_customer_order = order
-	order_created.emit(order)
+func open_ticket(person: Object, slot: int, items: Array, tip_multiplier: float) -> Dictionary:
+	for item: Dictionary in items:
+		item["done"] = false
+	var ticket := {"id": _next_ticket_id, "slot": slot, "person": person, "items": items, "tip": tip_multiplier}
+	_next_ticket_id += 1
+	tickets.append(ticket)
+	ticket_opened.emit(ticket)
+	tickets_changed.emit()
+	return ticket
 
-func deliver_sandwich(assembled: Dictionary) -> void:
-	if current_customer_order.is_empty():
-		return
-	
-	var sausage_doneness: float = assembled.get("sausage_doneness", 0.0)
-	var has_bun: bool = assembled.get("has_bun", false)
-	var bun_type: String = assembled.get("bun_type", "classic")
-	var protein_type: String = assembled.get("protein_type", "beef_frank")
-	var sauces: Array = assembled.get("sauces", [])
-	var garnishes: Array = assembled.get("garnishes", [])
-	
-	# Reject if raw (< 0.50) or missing bun
-	if not has_bun or sausage_doneness < 0.50:
-		order_served.emit(false, 0.0, "Çiğ / Eksik!")
-		current_customer_order = {}
-		return
+## How well a hot dog fits an order: 1.0 = exactly right. Missing things count more than extras.
+func match_score(item: Dictionary, build: Dictionary) -> float:
+	var score := 1.0
+	for kind: String in ["sauces", "garnishes"]:
+		var weight := 0.15 if kind == "sauces" else 0.10
+		for id in item[kind]:
+			if not build[kind].has(id):
+				score -= weight
+		for id in build[kind]:
+			if not item[kind].has(id):
+				score -= 0.05
+	if item["bun"] != build["bun_type"]:
+		score -= 0.10
+	return clampf(score, 0.5, 1.0)
+
+## The open order this hot dog suits best (the oldest one wins a tie), or {} if nobody is waiting.
+func best_match(build: Dictionary) -> Dictionary:
+	var best := {}
+	for ticket in tickets:
+		for item: Dictionary in ticket["items"]:
+			if item["done"]:
+				continue
+			var score := match_score(item, build)
+			if best.is_empty() or score > float(best["score"]) + 0.001:
+				best = {"ticket": ticket, "item": item, "score": score}
+	return best
+
+func deliver_sandwich(build: Dictionary) -> Dictionary:
+	var target := best_match(build)
+	if target.is_empty():
+		return {"ok": false}
+	var ticket: Dictionary = target["ticket"]
+	var doneness: float = build.get("sausage_doneness", 0.0)
+	target["item"]["done"] = true
 	
 	var base_price: float = 12.0 + float(current_modifier.get("bun_bonus", 0.0))
-	if bun_type == "sesame":
+	if build["bun_type"] == "sesame":
 		base_price += 2.0
-	if protein_type == "smoked_artisan":
+	if build["protein_type"] == "smoked_artisan":
 		base_price += 3.0
-	if not garnishes.is_empty():
-		base_price += 1.5 * float(garnishes.size())
-	if has_ergonomic_dispensers and not sauces.is_empty():
-		base_price += 1.0 * float(sauces.size())
+	base_price += 1.5 * float(build["garnishes"].size())
+	if has_ergonomic_dispensers:
+		base_price += 1.0 * float(build["sauces"].size())
 	
-	# Doneness Quality Multiplier (GDD 5.3)
-	var q_doneness: float = 1.0
-	var quality_label: String = "İyi Pişmiş"
-	if sausage_doneness >= 0.85 and sausage_doneness <= 1.15:
-		q_doneness = 1.5
-		quality_label = "✨ Altın Karamelize (Mükemmel!)"
+	# Doneness quality multiplier (GDD 5.3)
+	var quality := "well_done"
+	var multiplier := 1.0
+	if doneness >= 0.85 and doneness <= 1.15:
+		quality = "golden"
+		multiplier = 1.5
 		AudioManager.play_golden_chime()
-	elif sausage_doneness < 0.85:
-		q_doneness = 0.8
-		quality_label = "Az Pişmiş"
-	elif sausage_doneness <= 1.80:
-		q_doneness = 1.0
-		quality_label = "İyi Pişmiş"
-	else:
-		q_doneness = 0.7
-		quality_label = "Fazla Pişmiş"
+	elif doneness < 0.85:
+		quality = "underdone"
+		multiplier = 0.8
+	elif doneness > 1.80:
+		quality = "overdone"
+		multiplier = 0.7
 	
-	# Recipe match check
-	var req_sauces: Array = current_customer_order.get("sauces", ["mustard"])
-	var req_garnishes: Array = current_customer_order.get("garnishes", [])
-	var recipe_match_bonus: float = 1.0
-	for s in req_sauces:
-		if not sauces.has(s):
-			recipe_match_bonus -= 0.15
-	for g in req_garnishes:
-		if not garnishes.has(g):
-			recipe_match_bonus -= 0.10
-	recipe_match_bonus = clampf(recipe_match_bonus, 0.65, 1.15)
-	
-	var archetype_mult: float = float(current_customer_order.get("archetype_multiplier", 1.0))
-	var mod_bonus: float = base_price * float(current_modifier.get("tip_bonus", 0.0))
-	var final_payout: float = (base_price * q_doneness * archetype_mult * recipe_match_bonus) + mod_bonus
-	var tip: float = maxf(0.0, final_payout - base_price)
-	
-	money += final_payout
-	lifetime_earnings += final_payout
-	daily_earnings += final_payout
+	var tip_bonus: float = base_price * float(current_modifier.get("tip_bonus", 0.0))
+	var paid: float = base_price * multiplier * float(ticket["tip"]) * float(target["score"]) + tip_bonus
+	money += paid
+	lifetime_earnings += paid
+	daily_earnings += paid
 	daily_served_count += 1
 	total_customers_served += 1
 	
+	if ticket["items"].all(func(i: Dictionary) -> bool: return i["done"]):
+		tickets.erase(ticket)
 	AudioManager.play_coin_register()
 	money_changed.emit(money)
-	order_served.emit(true, tip, quality_label)
-	current_customer_order = {}
+	var result := {"ok": true, "paid": paid, "tip": maxf(0.0, paid - base_price), "quality": quality, "match": target["score"]}
+	item_served.emit(ticket, result)
+	tickets_changed.emit()
+	return result
 
 func get_discounted_cost(base_cost: float) -> float:
 	var discount: float = float(current_modifier.get("shop_discount", 0.0))
@@ -301,11 +313,12 @@ func buy_upgrade(upgrade_id: String, base_cost: float) -> bool:
 
 func get_current_save_dict() -> Dictionary:
 	return {
-		"save_version": "1.0.0",
+		"save_version": SaveSystem.VERSION,
 		"meta": {
 			"day_number": current_day,
 			"total_playtime_seconds": snappedf(total_playtime_seconds, 0.1)
 		},
+		"today": {"part": day_part, "served": daily_served_count, "earned": snappedf(daily_earnings, 0.01)},
 		"economy": {
 			"wallet_balance": snappedf(money, 0.01),
 			"lifetime_earnings": snappedf(lifetime_earnings, 0.01),
@@ -330,6 +343,10 @@ func get_current_save_dict() -> Dictionary:
 	}
 
 func apply_loaded_data(data: Dictionary) -> void:
+	var today: Dictionary = data.get("today", {})
+	day_part = clampi(int(today.get("part", 0)), 0, DAY_PARTS.size() - 1)
+	daily_served_count = int(today.get("served", 0))
+	daily_earnings = float(today.get("earned", 0.0))
 	if data.has("meta"):
 		current_day = int(data["meta"].get("day_number", 1))
 		total_playtime_seconds = float(data["meta"].get("total_playtime_seconds", 0.0))

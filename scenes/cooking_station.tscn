@@ -43,6 +43,6 @@ far = 80.0
 [node name="PromptLabel" type="Label3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, -0.9)
 billboard = 1
-text = "[E] Tezgaha Geç"
+text = "station.enter"
 font_size = 22
 outline_size = 6

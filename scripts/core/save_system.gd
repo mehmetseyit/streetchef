@@ -1,6 +1,7 @@
 extends Node
 
 const SAVE_PATH: String = "user://street_chef_save.json"
+const VERSION := "2.0.0"
 
 func has_save_file() -> bool:
 	return FileAccess.file_exists(SAVE_PATH)
@@ -8,12 +9,10 @@ func has_save_file() -> bool:
 func save_game(data: Dictionary) -> bool:
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if not file:
-		printerr("[SaveSystem] Kayıt dosyası açılamadı: ", FileAccess.get_open_error())
+		printerr("[SaveSystem] Cannot open the save file: ", FileAccess.get_open_error())
 		return false
-	var json_str := JSON.stringify(data, "\t")
-	file.store_string(json_str)
+	file.store_string(JSON.stringify(data, "\t"))
 	file.close()
-	print("[SaveSystem] İlerleme JSON şemasına uygun kaydedildi.")
 	return true
 
 func load_game() -> Dictionary:
@@ -22,22 +21,28 @@ func load_game() -> Dictionary:
 	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
 	if not file:
 		return get_default_data()
-	var json_str := file.get_as_text()
-	file.close()
 	var json := JSON.new()
-	var error := json.parse(json_str)
-	if error != OK or typeof(json.data) != TYPE_DICTIONARY:
-		printerr("[SaveSystem] JSON Okuma Hatası. Varsayılan profile dönülüyor.")
+	if json.parse(file.get_as_text()) != OK or typeof(json.data) != TYPE_DICTIONARY:
+		printerr("[SaveSystem] Unreadable save file, using a fresh profile.")
 		return get_default_data()
-	return json.data
+	return upgrade(json.data)
+
+## Brings saves from older versions up to date without losing progress.
+func upgrade(data: Dictionary) -> Dictionary:
+	if String(data.get("save_version", "1.0.0")).begins_with("1."):
+		if not data.has("today"): # 1.x had no parts of the day: resume at the start of the saved day
+			data["today"] = {"part": 0, "served": 0, "earned": 0.0}
+		data["save_version"] = VERSION
+	return data
 
 func get_default_data() -> Dictionary:
 	return {
-		"save_version": "1.0.0",
+		"save_version": VERSION,
 		"meta": {
 			"day_number": 1,
 			"total_playtime_seconds": 0.0
 		},
+		"today": {"part": 0, "served": 0, "earned": 0.0},
 		"economy": {
 			"wallet_balance": 50.0,
 			"lifetime_earnings": 0.0,

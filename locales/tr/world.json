@@ -1,0 +1,20 @@
+{
+	"bun.classic": "Klasik",
+	"bun.sesame": "Susamlı",
+	"ingredient.mustard": "Hardal",
+	"ingredient.ketchup": "Ketçap",
+	"ingredient.mayo": "Mayo",
+	"ingredient.bbq": "BBQ",
+	"ingredient.pickles": "Turşu",
+	"ingredient.caramelized_onion": "Soğan",
+	"person.traveler": "Sırt Çantalı Gezgin",
+	"person.businessman": "Meşgul İş İnsanı",
+	"person.tourist": "Cömert Turist",
+	"person.student": "Üniversiteli Öğrenci",
+	"person.neighbour": "Mahalleli",
+	"person.shopper": "Alışverişçi",
+	"reaction.golden": "😋 Mükemmel!\n+${tip} bahşiş",
+	"reaction.well_done": "🙂 Güzel olmuş!\n+${tip} bahşiş",
+	"reaction.underdone": "🤨 Biraz az pişmiş...\n+${tip} bahşiş",
+	"reaction.overdone": "😅 Çıtır çıtır!\n+${tip} bahşiş"
+}

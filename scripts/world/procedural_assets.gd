@@ -34,11 +34,14 @@ static func _wave(amp: float, freq: float, phase: float, offset: float) -> Strin
 
 ## Speech bubble showing the ordered hot dog. Drawn as SVG and rasterised natively, then cached
 ## per recipe, so a new customer no longer stalls the frame.
-static func create_customer_speech_bubble_material(sauces: Array = ["mustard"], garnishes: Array = []) -> StandardMaterial3D:
-	var key := "%s|%s" % [sauces, garnishes]
+static func create_customer_speech_bubble_material(sauces: Array = ["mustard"], garnishes: Array = [], bun: String = "classic") -> StandardMaterial3D:
+	var key := "%s|%s|%s" % [sauces, garnishes, bun]
 	if _bubble_cache.has(key):
 		return _bubble_cache[key]
 	var top := ""
+	if bun == "sesame":
+		for x in [-48, -32, -16, 0, 16, 32, 48]:
+			top += '<ellipse cx="%d" cy="%d" rx="4" ry="2.4" fill="#FFF3D6"/>' % [x, -21 if x % 32 else -18]
 	if garnishes.has("pickles"):
 		for x in [-36, -12, 12, 36]:
 			top += '<circle cx="%d" cy="-7" r="8" fill="#3E8A2A"/><circle cx="%d" cy="-7" r="5.6" fill="#8FD453"/>' % [x, x]

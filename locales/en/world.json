@@ -1,0 +1,20 @@
+{
+	"bun.classic": "Classic",
+	"bun.sesame": "Sesame",
+	"ingredient.mustard": "Mustard",
+	"ingredient.ketchup": "Ketchup",
+	"ingredient.mayo": "Mayo",
+	"ingredient.bbq": "BBQ",
+	"ingredient.pickles": "Pickles",
+	"ingredient.caramelized_onion": "Onions",
+	"person.traveler": "Backpacker",
+	"person.businessman": "Busy Businessman",
+	"person.tourist": "Generous Tourist",
+	"person.student": "University Student",
+	"person.neighbour": "Neighbour",
+	"person.shopper": "Shopper",
+	"reaction.golden": "😋 Perfect!\n+${tip} tip",
+	"reaction.well_done": "🙂 Tasty!\n+${tip} tip",
+	"reaction.underdone": "🤨 A bit underdone...\n+${tip} tip",
+	"reaction.overdone": "😅 Extra crispy!\n+${tip} tip"
+}

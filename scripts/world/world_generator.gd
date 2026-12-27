@@ -1,10 +1,11 @@
 extends Node3D
 ## Assembles the street from the Blender models (assets/models, sources in art/) and drives the
-## few things that move: customers, passers-by and clouds. Geometry, layout and static
-## colliders all live in town.blend / cart.blend.
+## crowd, the time of day and the clouds. Geometry, layout and static colliders all live in
+## town.blend / cart.blend.
 
 const ModelLibrary = preload("res://scripts/world/model_library.gd")
-const CharacterRig = preload("res://scripts/world/character_rig.gd")
+const Crowd = preload("res://scripts/ai/crowd.gd")
+const DayCycle = preload("res://scripts/world/day_cycle.gd")
 
 const CHEF_SPOT := Vector3(-0.12, 0.0, -1.32)
 const CAM_POS := Vector3(3.05, 2.30, 4.85)
@@ -17,21 +18,26 @@ var lantern_root: Node3D = null
 var awning_material: BaseMaterial3D = null
 var counter_material: BaseMaterial3D = null
 var cloud_nodes: Array[Node3D] = []
-var strolling_pedestrians: Array[Dictionary] = []
+var crowd: Node3D = null
+var day_cycle: Node3D = null
 var diorama_cam: Camera3D = null
 var sway_time: float = 0.0
 
 func _ready() -> void:
-	setup_lighting()
+	day_cycle = DayCycle.new()
+	add_child(day_cycle)
 	setup_diorama_camera()
 	build_town()
 	build_cozy_cart()
-	build_ambient_pedestrians()
+	crowd = Crowd.new()
+	crowd.name = "Crowd"
+	add_child(crowd)
+	crowd.build_navigation(self)
 	GameManager.upgrades_changed.connect(_on_upgrades_changed)
 	GameManager.state_changed.connect(_on_game_state_changed)
 	_on_upgrades_changed()
 	_on_game_state_changed(GameManager.current_state)
-	spawn_customer()
+	crowd._on_state_changed(GameManager.current_state)
 
 func _process(delta: float) -> void:
 	sway_time += delta
@@ -40,23 +46,9 @@ func _process(delta: float) -> void:
 		cl.position.x += delta * (0.18 + float(i % 3) * 0.06)
 		if cl.position.x > 38.0:
 			cl.position.x = -38.0
-	for ped in strolling_pedestrians:
-		_stroll(ped, delta)
 	if diorama_cam and GameManager.current_state == GameManager.GameState.MAIN_MENU:
 		diorama_cam.position = CAM_POS + Vector3(sin(sway_time * 0.35) * 0.06, cos(sway_time * 0.25) * 0.03, 0.0)
 		diorama_cam.look_at(CAM_TARGET, Vector3.UP)
-
-func _stroll(ped: Dictionary, delta: float) -> void:
-	var node: Node3D = ped["node"]
-	var axis: int = ped["axis"]
-	node.position[axis] += float(ped["dir"]) * float(ped["speed"]) * delta
-	if node.position[axis] > float(ped["max_b"]):
-		ped["dir"] = -1.0
-	elif node.position[axis] < float(ped["min_b"]):
-		ped["dir"] = 1.0
-	var heading := Vector3.ZERO
-	heading[axis] = ped["dir"]
-	node.rotation.y = lerp_angle(node.rotation.y, atan2(heading.x, heading.z), minf(1.0, delta * 6.0))
 
 func setup_diorama_camera() -> void:
 	diorama_cam = Camera3D.new()
@@ -85,20 +77,6 @@ func _on_game_state_changed(new_state: GameManager.GameState) -> void:
 				var p_cam: Camera3D = player_node.get_node("SpringArm3D/Camera3D")
 				p_cam.make_current()
 
-func setup_lighting() -> void:
-	var sun := DirectionalLight3D.new()
-	sun.name = "Sun"
-	sun.rotation_degrees = Vector3(-48.0, 22.0, 0.0)
-	sun.light_color = Color.from_string("#FFE8C6", Color.WHITE)
-	sun.light_energy = 1.0
-	sun.shadow_enabled = true
-	sun.shadow_blur = 1.4
-	# The whole square is ~20 m across: spend the shadow map there, not on 100 m of nothing.
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 24.0
-	sun.directional_shadow_split_1 = 0.28
-	add_child(sun)
-
 func build_town() -> void:
 	var town := ModelLibrary.instantiate("town")
 	town.name = "Town"
@@ -108,6 +86,8 @@ func build_town() -> void:
 		if n.begins_with("Cloud"):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			cloud_nodes.append(mi)
+		elif n.begins_with("Lamp"):
+			day_cycle.add_lamp(mi.global_position + Vector3(0.0, 2.95, 0.0))
 		elif n in ["Sidewalk", "Cobbles", "Kerbs"]:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -131,20 +111,7 @@ func build_cozy_cart() -> void:
 	cart_light.light_specular = 0.0
 	cart_light.omni_range = 2.8
 	cart.add_child(cart_light)
-
-func build_ambient_pedestrians() -> void:
-	for cfg in [
-		{"model": "ped_man", "pos": Vector3(-1.8, 0.0, 8.08), "axis": Vector3.AXIS_X, "dir": 1.0, "speed": 0.75, "min_b": -2.7, "max_b": 3.9},
-		{"model": "ped_woman", "pos": Vector3(-2.66, 0.0, -5.0), "axis": Vector3.AXIS_Z, "dir": 1.0, "speed": 0.70, "min_b": -7.9, "max_b": 3.7}
-	]:
-		var node := Node3D.new()
-		node.position = cfg["pos"]
-		add_child(node)
-		var rig := CharacterRig.create(node, cfg["model"])
-		rig.walking = true
-		rig.walk_speed = cfg["speed"]
-		cfg["node"] = node
-		strolling_pedestrians.append(cfg)
+	day_cycle.add_lamp(Vector3(0.0, 2.35, 0.75), 1.6, 3.2)
 
 func _on_upgrades_changed() -> void:
 	if lantern_root:
@@ -153,8 +120,3 @@ func _on_upgrades_changed() -> void:
 		awning_material.albedo_color = Color(String(AWNING_COLORS.get(GameManager.active_awning_skin, AWNING_COLORS["coral_stripe"])))
 	if counter_material:
 		counter_material.albedo_color = Color(String(WOOD_COLORS.get(GameManager.active_wood_finish, WOOD_COLORS["honey_oak"])))
-
-func spawn_customer() -> void:
-	var customer_scene := load("res://scenes/customer.tscn") as PackedScene
-	if customer_scene:
-		add_child(customer_scene.instantiate())

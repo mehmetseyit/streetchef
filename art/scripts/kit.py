@@ -462,6 +462,7 @@ def sausage_part(length=.35, r=.032, col="#FFFFFF", mat="Sausage", segs=12, bend
 def bake_ao(targets=None, dist=.5, strength=.5, rays=14, floor=False, occluders=None):
     """Bake ambient occlusion into the vertex colours (replaces screen-space AO at runtime).
     floor adds a ground plane at z = 0 as an occluder for models exported on their own."""
+    if os.environ.get("NO_AO"): return  # fast preview builds
     from mathutils.bvhtree import BVHTree
     dg = bpy.context.evaluated_depsgraph_get(); dg.update()
     vis = lambda o: o.type == "MESH" and "colonly" not in o.name and not o.name.startswith("Cloud")

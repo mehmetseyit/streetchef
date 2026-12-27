@@ -2,6 +2,7 @@
 # Rebuild .blend + .glb files from the modelling scripts.
 #   ./build_all.sh              everything
 #   ./build_all.sh town chef    only the named assets
+#   NO_AO=1 ./build_all.sh town much faster preview without baked shading
 cd "$(dirname "$0")"
 CAST="chef traveler businessman tourist student ped_man ped_woman"
 build() {

@@ -27,7 +27,6 @@ offset_bottom = 58.0
 
 [node name="MoneyLabel" type="Label" parent="HUD/TopBar"]
 layout_mode = 2
-text = "💰 Kasa: $50.00"
 
 [node name="ControlSpacer1" type="Control" parent="HUD/TopBar"]
 layout_mode = 2
@@ -35,7 +34,6 @@ size_flags_horizontal = 3
 
 [node name="ModifierLabel" type="Label" parent="HUD/TopBar"]
 layout_mode = 2
-text = "☀️ Güneşli Festival"
 
 [node name="ControlSpacer2" type="Control" parent="HUD/TopBar"]
 layout_mode = 2
@@ -43,7 +41,6 @@ size_flags_horizontal = 3
 
 [node name="TimeLabel" type="Label" parent="HUD/TopBar"]
 layout_mode = 2
-text = "🕒 Kapanışa: 02:00"
 
 [node name="StationUI" type="Control" parent="HUD"]
 visible = false
@@ -53,35 +50,14 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
 
-[node name="OrderTicket" type="PanelContainer" parent="HUD/StationUI"]
+[node name="Tickets" type="VBoxContainer" parent="HUD/StationUI"]
 layout_mode = 0
 offset_left = 24.0
 offset_top = 64.0
 offset_right = 304.0
 offset_bottom = 74.0
 mouse_filter = 2
-
-[node name="VBox" type="VBoxContainer" parent="HUD/StationUI/OrderTicket"]
-layout_mode = 2
-mouse_filter = 2
-
-[node name="Heading" type="Label" parent="HUD/StationUI/OrderTicket/VBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.86, 0.5, 1)
-theme_override_font_sizes/font_size = 14
-text = "📋 SİPARİŞ"
-
-[node name="CustomerLabel" type="Label" parent="HUD/StationUI/OrderTicket/VBox"]
-layout_mode = 2
-autowrap_mode = 3
-theme_override_font_sizes/font_size = 18
-text = "Müşteri geliyor…"
-
-[node name="RecipeLabel" type="Label" parent="HUD/StationUI/OrderTicket/VBox"]
-layout_mode = 2
-autowrap_mode = 3
-theme_override_font_sizes/font_size = 16
-text = ""
+theme_override_constants/separation = 8
 
 [node name="CookingPanel" type="PanelContainer" parent="HUD/StationUI"]
 layout_mode = 1
@@ -103,12 +79,10 @@ mouse_filter = 2
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.86, 0.5, 1)
 theme_override_font_sizes/font_size = 14
-text = "🔥 IZGARA"
 
 [node name="StatusLabel" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 16
-text = "Izgara boş"
 
 [node name="DonenessBar" type="ProgressBar" parent="HUD/StationUI/CookingPanel/VBox"]
 custom_minimum_size = Vector2(0, 14)
@@ -132,25 +106,21 @@ editor_only = false
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.86, 0.5, 1)
 theme_override_font_sizes/font_size = 14
-text = "🥖 EKMEKLER"
 
 [node name="BunRow1" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
 layout_mode = 2
 autowrap_mode = 3
 theme_override_font_sizes/font_size = 14
-text = ""
 
 [node name="BunRow2" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
 layout_mode = 2
 autowrap_mode = 3
 theme_override_font_sizes/font_size = 14
-text = ""
 
 [node name="BunRow3" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
 layout_mode = 2
 autowrap_mode = 3
 theme_override_font_sizes/font_size = 14
-text = ""
 
 [node name="FeedbackLabel" type="Label" parent="HUD/StationUI"]
 visible = false
@@ -172,69 +142,6 @@ vertical_alignment = 1
 visible = false
 layout_mode = 0
 theme_override_font_sizes/font_size = 16
-
-[node name="Actions" type="HBoxContainer" parent="HUD/StationUI"]
-visible = false
-layout_mode = 1
-anchors_preset = 7
-anchor_left = 0.5
-anchor_top = 1.0
-anchor_right = 0.5
-anchor_bottom = 1.0
-offset_left = -560.0
-offset_top = -90.0
-offset_right = 560.0
-offset_bottom = -30.0
-theme_override_constants/separation = 8
-alignment = 1
-
-[node name="BtnSausage" type="Button" parent="HUD/StationUI/Actions"]
-layout_mode = 2
-text = "🥩 Sosis Koy"
-
-[node name="BtnBun" type="Button" parent="HUD/StationUI/Actions"]
-layout_mode = 2
-text = "🥖 Klasik Ekmek"
-
-[node name="BtnSesameBun" type="Button" parent="HUD/StationUI/Actions"]
-visible = false
-layout_mode = 2
-text = "🥯 Susamlı Ekmek"
-
-[node name="BtnMustard" type="Button" parent="HUD/StationUI/Actions"]
-layout_mode = 2
-text = "🟡 Hardal"
-
-[node name="BtnKetchup" type="Button" parent="HUD/StationUI/Actions"]
-layout_mode = 2
-text = "🔴 Ketçap"
-
-[node name="BtnMayo" type="Button" parent="HUD/StationUI/Actions"]
-visible = false
-layout_mode = 2
-text = "⚪ Mayonez"
-
-[node name="BtnBBQ" type="Button" parent="HUD/StationUI/Actions"]
-visible = false
-layout_mode = 2
-text = "🟤 BBQ Sos"
-
-[node name="BtnPickles" type="Button" parent="HUD/StationUI/Actions"]
-layout_mode = 2
-text = "🥒 Turşu"
-
-[node name="BtnOnion" type="Button" parent="HUD/StationUI/Actions"]
-visible = false
-layout_mode = 2
-text = "🧅 Karamelize Soğan"
-
-[node name="BtnServe" type="Button" parent="HUD/StationUI/Actions"]
-layout_mode = 2
-text = "🛎️ Servis Et"
-
-[node name="BtnExit" type="Button" parent="HUD/StationUI/Actions"]
-layout_mode = 2
-text = "↩️ Çık [ESC]"
 
 [node name="DaySummaryPanel" type="Panel" parent="HUD"]
 visible = false
@@ -261,12 +168,10 @@ theme_override_constants/separation = 8
 
 [node name="Title" type="Label" parent="HUD/DaySummaryPanel/VBox"]
 layout_mode = 2
-text = "GÜN SONU DEFTERİ"
 horizontal_alignment = 1
 
 [node name="Stats" type="Label" parent="HUD/DaySummaryPanel/VBox"]
 layout_mode = 2
-text = "İstatistikler..."
 horizontal_alignment = 1
 
 [node name="UpgradeButtons" type="VBoxContainer" parent="HUD/DaySummaryPanel/VBox"]
@@ -276,35 +181,28 @@ theme_override_constants/separation = 5
 
 [node name="BtnUpgradeGrill" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
 layout_mode = 2
-text = "Çiftli Izgara Kapasitesi ($75)"
 
 [node name="BtnUpgradeHeat" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
 layout_mode = 2
-text = "Yüksek İletken Plaka +30% Hız ($120)"
 
 [node name="BtnUpgradeErgo" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
 layout_mode = 2
-text = "Ergonomik Sos Şişeleri ($90)"
 
 [node name="BtnUpgradeGourmet" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
 layout_mode = 2
-text = "Gurme Malzeme Paketi ($65)"
 
 [node name="BtnUpgradeLanterns" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
 layout_mode = 2
-text = "Peri Led Lambalar - Dekor ($85)"
 
 [node name="BtnUpgradeAwning" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
 layout_mode = 2
-text = "Nane Yeşili Tente Deseni ($40)"
 
 [node name="BtnUpgradeWood" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
 layout_mode = 2
-text = "Koyu Ceviz Tezgah Kaplaması ($60)"
 
 [node name="BtnNextDay" type="Button" parent="HUD/DaySummaryPanel/VBox"]
 layout_mode = 2
-text = "☀️ Ertesi Sabah Dükkanı Aç"
+text = "summary.next_day"
 
 [node name="MainMenuPanel" type="Panel" parent="HUD"]
 anchors_preset = 7
@@ -331,33 +229,27 @@ alignment = 1
 
 [node name="Title" type="Label" parent="HUD/MainMenuPanel/VBox"]
 layout_mode = 2
-text = "🌭 STREET CHEF: Cozy Cart"
 vertical_alignment = 1
-
-[node name="Subtitle" type="Label" parent="HUD/MainMenuPanel/VBox"]
-visible = false
-layout_mode = 2
-text = "Sıfır Stres Sokak Lezzetleri"
 
 [node name="BtnContinue" type="Button" parent="HUD/MainMenuPanel/VBox"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "▶️ Devam Et"
+text = "menu.continue"
 
 [node name="BtnNewGame" type="Button" parent="HUD/MainMenuPanel/VBox"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "✨ Yeni Oyun"
+text = "menu.new_game"
 
 [node name="BtnOptions" type="Button" parent="HUD/MainMenuPanel/VBox"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "⚙️ Ayarlar"
+text = "menu.settings"
 
 [node name="BtnQuit" type="Button" parent="HUD/MainMenuPanel/VBox"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "🚪 Çıkış"
+text = "menu.quit"
 
 [node name="PauseMenuPanel" type="Panel" parent="HUD"]
 visible = false
@@ -385,20 +277,20 @@ alignment = 1
 
 [node name="Title" type="Label" parent="HUD/PauseMenuPanel/VBox"]
 layout_mode = 2
-text = "⏸️ OYUN DURAKLATILDI"
+text = "pause.title"
 horizontal_alignment = 1
 
 [node name="BtnResume" type="Button" parent="HUD/PauseMenuPanel/VBox"]
 layout_mode = 2
-text = "▶️ Oyuna Dön [ESC]"
+text = "pause.resume"
 
 [node name="BtnPauseOptions" type="Button" parent="HUD/PauseMenuPanel/VBox"]
 layout_mode = 2
-text = "⚙️ Ses ve Kontroller"
+text = "pause.settings"
 
 [node name="BtnMainMenu" type="Button" parent="HUD/PauseMenuPanel/VBox"]
 layout_mode = 2
-text = "🏠 Ana Menüye Dön"
+text = "pause.main_menu"
 
 [node name="OptionsPanel" type="Panel" parent="HUD"]
 visible = false
@@ -408,9 +300,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -210.0
-offset_top = -160.0
+offset_top = -200.0
 offset_right = 210.0
-offset_bottom = 160.0
+offset_bottom = 200.0
 
 [node name="VBox" type="VBoxContainer" parent="HUD/OptionsPanel"]
 layout_mode = 1
@@ -426,12 +318,20 @@ alignment = 1
 
 [node name="Title" type="Label" parent="HUD/OptionsPanel/VBox"]
 layout_mode = 2
-text = "⚙️ AYARLAR"
+text = "settings.title"
 horizontal_alignment = 1
+
+[node name="LblLanguage" type="Label" parent="HUD/OptionsPanel/VBox"]
+layout_mode = 2
+text = "settings.language"
+
+[node name="LanguagePicker" type="OptionButton" parent="HUD/OptionsPanel/VBox"]
+auto_translate_mode = 2
+layout_mode = 2
 
 [node name="LblMusic" type="Label" parent="HUD/OptionsPanel/VBox"]
 layout_mode = 2
-text = "Lo-Fi Müzik Sesi"
+text = "settings.music"
 
 [node name="MusicSlider" type="HSlider" parent="HUD/OptionsPanel/VBox"]
 layout_mode = 2
@@ -439,7 +339,7 @@ value = 80.0
 
 [node name="LblSFX" type="Label" parent="HUD/OptionsPanel/VBox"]
 layout_mode = 2
-text = "ASMR & Efekt Sesi"
+text = "settings.sfx"
 
 [node name="SFXSlider" type="HSlider" parent="HUD/OptionsPanel/VBox"]
 layout_mode = 2
@@ -447,7 +347,7 @@ value = 90.0
 
 [node name="LblSens" type="Label" parent="HUD/OptionsPanel/VBox"]
 layout_mode = 2
-text = "Fare Hassasiyeti"
+text = "settings.mouse"
 
 [node name="SensSlider" type="HSlider" parent="HUD/OptionsPanel/VBox"]
 layout_mode = 2
@@ -457,19 +357,8 @@ value = 100.0
 
 [node name="BtnCloseOptions" type="Button" parent="HUD/OptionsPanel/VBox"]
 layout_mode = 2
-text = "✓ Tamam"
+text = "settings.done"
 
-[connection signal="pressed" from="HUD/StationUI/Actions/BtnSausage" to="HUD" method="_on_btn_place_sausage_pressed"]
-[connection signal="pressed" from="HUD/StationUI/Actions/BtnBun" to="HUD" method="_on_btn_take_bun_pressed"]
-[connection signal="pressed" from="HUD/StationUI/Actions/BtnSesameBun" to="HUD" method="_on_btn_sesame_bun_pressed"]
-[connection signal="pressed" from="HUD/StationUI/Actions/BtnMustard" to="HUD" method="_on_btn_add_mustard_pressed"]
-[connection signal="pressed" from="HUD/StationUI/Actions/BtnKetchup" to="HUD" method="_on_btn_add_ketchup_pressed"]
-[connection signal="pressed" from="HUD/StationUI/Actions/BtnMayo" to="HUD" method="_on_btn_add_mayo_pressed"]
-[connection signal="pressed" from="HUD/StationUI/Actions/BtnBBQ" to="HUD" method="_on_btn_add_bbq_pressed"]
-[connection signal="pressed" from="HUD/StationUI/Actions/BtnPickles" to="HUD" method="_on_btn_add_pickles_pressed"]
-[connection signal="pressed" from="HUD/StationUI/Actions/BtnOnion" to="HUD" method="_on_btn_add_onion_pressed"]
-[connection signal="pressed" from="HUD/StationUI/Actions/BtnServe" to="HUD" method="_on_btn_serve_pressed"]
-[connection signal="pressed" from="HUD/StationUI/Actions/BtnExit" to="HUD" method="_on_btn_exit_station_pressed"]
 [connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeGrill" to="HUD" method="_on_btn_upgrade_grill_pressed"]
 [connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeHeat" to="HUD" method="_on_btn_upgrade_heat_pressed"]
 [connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeErgo" to="HUD" method="_on_btn_upgrade_ergo_pressed"]
@@ -489,3 +378,4 @@ text = "✓ Tamam"
 [connection signal="value_changed" from="HUD/OptionsPanel/VBox/SFXSlider" to="HUD" method="_on_sfx_slider_changed"]
 [connection signal="value_changed" from="HUD/OptionsPanel/VBox/SensSlider" to="HUD" method="_on_sens_slider_changed"]
 [connection signal="pressed" from="HUD/OptionsPanel/VBox/BtnCloseOptions" to="HUD" method="_on_btn_close_options_pressed"]
+[connection signal="item_selected" from="HUD/OptionsPanel/VBox/LanguagePicker" to="HUD" method="_on_language_selected"]
