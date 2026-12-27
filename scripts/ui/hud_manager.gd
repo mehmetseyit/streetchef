@@ -6,10 +6,19 @@ extends CanvasLayer
 @onready var time_label: Label = $TopBar/TimeLabel
 
 @onready var station_ui: Control = $StationUI
-@onready var order_ticket_label: Label = $StationUI/CookingPanel/VBox/OrderTicketLabel
+@onready var customer_label: Label = $StationUI/OrderTicket/VBox/CustomerLabel
+@onready var recipe_label: Label = $StationUI/OrderTicket/VBox/RecipeLabel
+@onready var grill_heading: Label = $StationUI/CookingPanel/VBox/GrillHeading
 @onready var status_label: Label = $StationUI/CookingPanel/VBox/StatusLabel
 @onready var doneness_bar: ProgressBar = $StationUI/CookingPanel/VBox/DonenessBar
-@onready var recipe_label: Label = $StationUI/CookingPanel/VBox/RecipeLabel
+@onready var bun_heading: Label = $StationUI/CookingPanel/VBox/BunHeading
+@onready var bun_rows: Array[Label] = [
+	$StationUI/CookingPanel/VBox/BunRow1,
+	$StationUI/CookingPanel/VBox/BunRow2,
+	$StationUI/CookingPanel/VBox/BunRow3
+]
+@onready var feedback_label: Label = $StationUI/FeedbackLabel
+@onready var hover_label: Label = $StationUI/HoverLabel
 @onready var btn_sesame_bun: Button = $StationUI/Actions/BtnSesameBun
 @onready var btn_mayo: Button = $StationUI/Actions/BtnMayo
 @onready var btn_bbq: Button = $StationUI/Actions/BtnBBQ
@@ -19,6 +28,18 @@ extends CanvasLayer
 @onready var main_menu_panel: Panel = $MainMenuPanel
 @onready var pause_menu_panel: Panel = $PauseMenuPanel
 @onready var options_panel: Panel = $OptionsPanel
+
+const INGREDIENT_NAMES := {
+	"mustard": "Hardal",
+	"ketchup": "Ketçap",
+	"mayo": "Mayo",
+	"bbq": "BBQ",
+	"pickles": "Turşu",
+	"caramelized_onion": "Soğan"
+}
+const SELECTED_COLOR := Color(1.0, 0.86, 0.5)
+
+var doneness_fill := StyleBoxFlat.new()
 
 func _ready() -> void:
 	_apply_cozy_theme()
@@ -32,6 +53,7 @@ func _ready() -> void:
 	var station := get_tree().get_first_node_in_group("CookingStation")
 	if station and station.has_signal("cooking_state_updated"):
 		station.connect("cooking_state_updated", _on_cooking_state_updated)
+		station.connect("hover_changed", _on_hover_changed)
 	
 	_on_money_changed(GameManager.money)
 	modifier_label.text = String(GameManager.current_modifier.get("title", ""))
@@ -46,9 +68,39 @@ func _apply_cozy_theme() -> void:
 	panel_sb.set_corner_radius_all(14)
 	panel_sb.shadow_color = Color(0, 0, 0, 0.35)
 	panel_sb.shadow_size = 8
-	for p in [main_menu_panel, pause_menu_panel, day_summary_panel, options_panel, $StationUI/CookingPanel]:
+	for p in [main_menu_panel, pause_menu_panel, day_summary_panel, options_panel]:
 		if p:
 			p.add_theme_stylebox_override("panel", panel_sb)
+	
+	# Station cards: same look, thinner border, and padding so text never touches the edge
+	var card_sb: StyleBoxFlat = panel_sb.duplicate()
+	card_sb.set_border_width_all(2)
+	card_sb.set_corner_radius_all(10)
+	card_sb.shadow_size = 4
+	card_sb.content_margin_left = 14
+	card_sb.content_margin_right = 14
+	card_sb.content_margin_top = 8
+	card_sb.content_margin_bottom = 10
+	for card in [$StationUI/OrderTicket, $StationUI/CookingPanel]:
+		card.add_theme_stylebox_override("panel", card_sb)
+	
+	# Dark pills keep white text readable against the sky and pale walls
+	var pill_sb := StyleBoxFlat.new()
+	pill_sb.bg_color = Color(0.13, 0.19, 0.22, 0.85)
+	pill_sb.set_corner_radius_all(10)
+	pill_sb.content_margin_left = 14
+	pill_sb.content_margin_right = 14
+	pill_sb.content_margin_top = 5
+	pill_sb.content_margin_bottom = 5
+	for pill in [money_label, modifier_label, time_label, feedback_label, hover_label]:
+		pill.add_theme_stylebox_override("normal", pill_sb)
+	
+	var bar_bg := StyleBoxFlat.new()
+	bar_bg.bg_color = Color(0, 0, 0, 0.45)
+	bar_bg.set_corner_radius_all(4)
+	doneness_fill.set_corner_radius_all(4)
+	doneness_bar.add_theme_stylebox_override("background", bar_bg)
+	doneness_bar.add_theme_stylebox_override("fill", doneness_fill)
 
 func _process(_delta: float) -> void:
 	station_ui.visible = (GameManager.current_state == GameManager.GameState.GAMEPLAY_COOKING)
@@ -79,43 +131,80 @@ func _on_time_updated(current: float, total: float) -> void:
 	time_label.text = "🕒 Kapanışa: %02d:%02d" % [mins, secs]
 
 func _on_cooking_state_updated(state: Dictionary) -> void:
-	var order_txt: String = String(state.get("order_text", "")).replace("\n", " — ")
-	if order_ticket_label:
-		if not order_txt.is_empty():
-			order_ticket_label.text = "📋 MÜŞTERİ SİPARİŞİ: " + order_txt
-		else:
-			order_ticket_label.text = "📋 SİPARİŞ: ⏳ Müşteri tezgaha yaklaşıyor... (Önden sosis ve ekmek hazırlayabilirsin)"
-	
-	var prog: float = float(state.get("cooking_progress", 0.0))
-	doneness_bar.value = prog * 100.0
+	_update_order_ticket(state.get("order", {}))
+	_update_grill_status(state)
+	_update_bun_rows(state.get("buns", []), int(state.get("max_buns", 3)))
+	feedback_label.text = String(state.get("feedback_msg", ""))
+	feedback_label.visible = not feedback_label.text.is_empty()
+
+func _on_hover_changed(caption: String, screen_pos: Vector2) -> void:
+	hover_label.visible = not caption.is_empty()
+	if caption.is_empty():
+		return
+	hover_label.text = caption
+	hover_label.size = hover_label.get_minimum_size()
+	# Centre it above the item, but never let it run off the screen
+	var margin := Vector2(12, 12)
+	var limit := station_ui.size - hover_label.size - margin
+	hover_label.position = (screen_pos - hover_label.size * 0.5).clamp(margin, limit)
+
+func _ingredient_list(ids: Array, separator: String) -> String:
+	var names: Array[String] = []
+	for id in ids:
+		names.append(String(INGREDIENT_NAMES.get(id, id)))
+	return separator.join(names)
+
+func _update_order_ticket(order: Dictionary) -> void:
+	if order.is_empty():
+		customer_label.text = "⏳ Müşteri bekleniyor"
+		recipe_label.text = "Önden sosis ve ekmek hazırlayabilirsin."
+		return
+	customer_label.text = String(order.get("archetype_name", ""))
+	recipe_label.text = _ingredient_list(order.get("sauces", []) + order.get("garnishes", []), " + ")
+
+func _update_grill_status(state: Dictionary) -> void:
 	var count: int = int(state.get("active_grill_count", 0))
-	var cap: int = int(state.get("grill_capacity", 3))
+	grill_heading.text = "🔥 IZGARA  %d/%d" % [count, int(state.get("grill_capacity", 3))]
+	doneness_bar.visible = count > 0
+	if count == 0:
+		status_label.text = "Izgara boş"
+		return
 	
-	var s_text := "Izgara Boş (0/%d Sosis)" % cap
-	if state.get("is_sausage_on_grill", false):
-		if prog < 0.50:
-			s_text = "🥩 Çiğ (%d/%d Sosis | Pişiyor... %.0f%%)" % [count, cap, prog * 100.0]
-		elif prog < 0.85:
-			s_text = "🔥 Az Pişmiş (%d/%d Sosis | %.0f%% - İdeal: 85%%-115%%)" % [count, cap, prog * 100.0]
-		elif prog <= 1.15:
-			s_text = "✨ ALTIN KARAMELİZE! Mükemmel Kıvam (%d/%d Sosis | %.0f%%)" % [count, cap, prog * 100.0]
-		elif prog <= 1.80:
-			s_text = "♨️ İyi Pişmiş (%d/%d Sosis | %.0f%%)" % [count, cap, prog * 100.0]
-		else:
-			s_text = "💨 Fazla Pişmiş (%d/%d Sosis | %.0f%%)" % [count, cap, prog * 100.0]
-	status_label.text = s_text
-	
-	var fb: String = String(state.get("feedback_msg", ""))
-	var bun_count: int = int(state.get("bun_count", 0))
-	var max_buns: int = int(state.get("max_buns", 3))
-	var summaries: Array = state.get("bun_summaries", [])
-	var bun_line := "🥖 Ekmekler (0/%d): Yok" % max_buns
-	if bun_count > 0:
-		bun_line = "🥖 Ekmekler (%d/%d): %s" % [bun_count, max_buns, "  |  ".join(summaries)]
-	if not fb.is_empty():
-		recipe_label.text = fb + "   —   " + bun_line
-	else:
-		recipe_label.text = bun_line
+	# The bar and the text both follow the most cooked sausage on the grill
+	var prog: float = float(state.get("cooking_progress", 0.0))
+	var stage := "💨 Fazla pişmiş"
+	var color := Color("#8A5A44")
+	if prog < 0.50:
+		stage = "🥩 Çiğ"
+		color = Color("#E07A7A")
+	elif prog < 0.85:
+		stage = "🔥 Az pişmiş"
+		color = Color("#E89A3C")
+	elif prog <= 1.15:
+		stage = "✨ Altın karamelize"
+		color = Color("#6FBF5B")
+	elif prog <= 1.80:
+		stage = "♨️ İyi pişmiş"
+		color = Color("#C98A2E")
+	status_label.text = "%s  %%%.0f" % [stage, prog * 100.0]
+	doneness_bar.value = prog * 100.0
+	doneness_fill.bg_color = color
+
+func _update_bun_rows(buns: Array, max_buns: int) -> void:
+	bun_heading.text = "🥖 EKMEKLER  %d/%d" % [buns.size(), max_buns]
+	for i in range(bun_rows.size()):
+		var row := bun_rows[i]
+		row.visible = i < buns.size()
+		if not row.visible:
+			continue
+		var bun: Dictionary = buns[i]
+		var parts: Array[String] = ["Susamlı" if bun["type"] == "sesame" else "Klasik"]
+		if not bun["has_sausage"]:
+			parts.append("sosis yok")
+		if not bun["extras"].is_empty():
+			parts.append(_ingredient_list(bun["extras"], ", "))
+		row.text = "%s%d. %s" % ["▶ " if bun["selected"] else "", int(bun["slot"]) + 1, " · ".join(parts)]
+		row.add_theme_color_override("font_color", SELECTED_COLOR if bun["selected"] else Color.WHITE)
 
 func _on_day_ended(summary: Dictionary) -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)

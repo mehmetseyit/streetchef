@@ -53,39 +53,125 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
 
-[node name="CookingPanel" type="PanelContainer" parent="HUD/StationUI"]
+[node name="OrderTicket" type="PanelContainer" parent="HUD/StationUI"]
 layout_mode = 0
 offset_left = 24.0
-offset_top = 56.0
-offset_right = 470.0
-offset_bottom = 154.0
+offset_top = 64.0
+offset_right = 304.0
+offset_bottom = 74.0
+mouse_filter = 2
+
+[node name="VBox" type="VBoxContainer" parent="HUD/StationUI/OrderTicket"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Heading" type="Label" parent="HUD/StationUI/OrderTicket/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.86, 0.5, 1)
+theme_override_font_sizes/font_size = 14
+text = "📋 SİPARİŞ"
+
+[node name="CustomerLabel" type="Label" parent="HUD/StationUI/OrderTicket/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 18
+text = "Müşteri geliyor…"
+
+[node name="RecipeLabel" type="Label" parent="HUD/StationUI/OrderTicket/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 16
+text = ""
+
+[node name="CookingPanel" type="PanelContainer" parent="HUD/StationUI"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -304.0
+offset_top = 64.0
+offset_right = -24.0
+offset_bottom = 74.0
+grow_horizontal = 0
 mouse_filter = 2
 
 [node name="VBox" type="VBoxContainer" parent="HUD/StationUI/CookingPanel"]
 layout_mode = 2
 mouse_filter = 2
 
-[node name="OrderTicketLabel" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
+[node name="GrillHeading" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.92, 0.55, 1)
-theme_override_font_sizes/font_size = 13
-text = "📋 Sipariş Bekleniyor..."
+theme_override_colors/font_color = Color(1, 0.86, 0.5, 1)
+theme_override_font_sizes/font_size = 14
+text = "🔥 IZGARA"
 
 [node name="StatusLabel" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 13
-text = "Izgara Boş"
+theme_override_font_sizes/font_size = 16
+text = "Izgara boş"
 
 [node name="DonenessBar" type="ProgressBar" parent="HUD/StationUI/CookingPanel/VBox"]
+custom_minimum_size = Vector2(0, 14)
 layout_mode = 2
 mouse_filter = 2
 max_value = 200.0
 step = 1.0
+show_percentage = false
 
-[node name="RecipeLabel" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
+[node name="IdealZone" type="ReferenceRect" parent="HUD/StationUI/CookingPanel/VBox/DonenessBar"]
+layout_mode = 1
+anchor_left = 0.425
+anchor_right = 0.575
+anchor_bottom = 1.0
+mouse_filter = 2
+border_color = Color(1, 0.86, 0.5, 1)
+border_width = 2.0
+editor_only = false
+
+[node name="BunHeading" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
-text = "Ekmek: Yok"
+theme_override_colors/font_color = Color(1, 0.86, 0.5, 1)
+theme_override_font_sizes/font_size = 14
+text = "🥖 EKMEKLER"
+
+[node name="BunRow1" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 14
+text = ""
+
+[node name="BunRow2" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 14
+text = ""
+
+[node name="BunRow3" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 14
+text = ""
+
+[node name="FeedbackLabel" type="Label" parent="HUD/StationUI"]
+visible = false
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_top = -58.0
+offset_bottom = -20.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_font_sizes/font_size = 16
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="HoverLabel" type="Label" parent="HUD/StationUI"]
+visible = false
+layout_mode = 0
+theme_override_font_sizes/font_size = 16
 
 [node name="Actions" type="HBoxContainer" parent="HUD/StationUI"]
 visible = false

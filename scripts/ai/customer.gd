@@ -62,7 +62,6 @@ func _pick_archetype() -> void:
 			"sauces": ["mustard", "ketchup"],
 			"garnishes": ["pickles"] if not has_gourmet else ["pickles", "caramelized_onion"],
 			"short_tag": "Hardal + Ketçap + Turşu" if not has_gourmet else "Hardal + Ketçap + Turşu + Soğan",
-			"order_text": "🎒 Gezgin: 🌭 Klasik Sosisli (Hardal + Ketçap + Turşu)",
 			"model": "traveler"
 		},
 		{
@@ -71,7 +70,6 @@ func _pick_archetype() -> void:
 			"sauces": ["mustard"],
 			"garnishes": [],
 			"short_tag": "Sadece Hardal",
-			"order_text": "💼 İş İnsanı: 🌭 Klasik Sosisli (Sadece Hardal)",
 			"model": "businessman"
 		},
 		{
@@ -80,7 +78,6 @@ func _pick_archetype() -> void:
 			"sauces": ["mustard", "ketchup", "mayo"] if has_gourmet else ["mustard", "ketchup"],
 			"garnishes": ["pickles", "caramelized_onion"] if has_gourmet else ["pickles"],
 			"short_tag": "Hardal + Ketçap + Mayo + Turşu" if has_gourmet else "Hardal + Ketçap + Turşu",
-			"order_text": "📸 Cömert Turist: 🌭 Gurme Sosisli (Hardal, Ketçap, Turşu)",
 			"model": "tourist"
 		},
 		{
@@ -89,7 +86,6 @@ func _pick_archetype() -> void:
 			"sauces": ["mustard", "bbq"] if has_gourmet else ["mustard", "ketchup"],
 			"garnishes": ["pickles"],
 			"short_tag": "Hardal + BBQ + Turşu" if has_gourmet else "Hardal + Ketçap + Turşu",
-			"order_text": "🎒 Öğrenci: 🌭 Bol Soslu Sosisli (Hardal + Ketçap + Turşu)",
 			"model": "student"
 		}
 	]
@@ -128,8 +124,7 @@ func make_order() -> void:
 		"sauces": archetype_data["sauces"],
 		"garnishes": archetype_data["garnishes"],
 		"archetype_multiplier": archetype_data["multiplier"],
-		"archetype_name": archetype_data["name"],
-		"order_text": archetype_data["order_text"]
+		"archetype_name": archetype_data["name"]
 	}
 	order_bubble.text = archetype_data["short_tag"]
 	order_bubble.visible = GameManager.current_state != GameManager.GameState.MAIN_MENU

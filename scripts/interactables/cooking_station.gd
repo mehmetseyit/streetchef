@@ -23,8 +23,10 @@ const BOTTLE_POS := {
 }
 
 signal cooking_state_updated(state: Dictionary)
+signal hover_changed(caption: String, screen_pos: Vector2) # empty caption = nothing hovered
 
 const MAX_BUN_SLOTS: int = 3
+const STATION_FOV := 62.0 # vertical, at 16:9
 
 @onready var station_camera: Camera3D = $StationCamera
 @onready var grill_mesh: MeshInstance3D = $GrillMesh
@@ -61,8 +63,6 @@ var bottle_nodes: Dictionary = {}
 # First-Person Chef Forearms, Hands & Slotted Spatula
 var fp_hands: Dictionary = {}
 
-# Single subtle dynamic hover tooltip (only shown over the hovered 3D object, zero clutter!)
-var hover_tooltip: Dictionary = {}
 var hovered_action: Dictionary = {}
 
 var status_feedback_msg: String = ""
@@ -77,7 +77,8 @@ func _ready() -> void:
 	
 	# Spacious, wide-angle First-Person Chef Camera looking across the open 2.56m counter
 	station_camera.position = Vector3(0.0, 1.62, -0.82)
-	station_camera.fov = 62.0
+	_fit_camera_to_screen()
+	get_viewport().size_changed.connect(_fit_camera_to_screen)
 	station_camera.look_at(Vector3(0.0, 1.18, 0.30), Vector3.UP)
 	default_cam_transform = station_camera.transform
 	
@@ -85,7 +86,7 @@ func _ready() -> void:
 	_build_spacious_countertop_layout()
 	_build_grill_slot_meshes()
 	_build_assembly_slots()
-	_build_serving_plate_and_hover_tooltip()
+	_build_serving_plate()
 	_build_fp_hands()
 	fp_hands["root"].visible = false
 	
@@ -96,6 +97,16 @@ func _ready() -> void:
 	GameManager.order_created.connect(_on_order_created)
 	GameManager.order_served.connect(_on_order_served)
 	_on_game_state_changed(GameManager.current_state)
+
+func _fit_camera_to_screen() -> void:
+	# On screens narrower than 16:9 keep the full counter width in view instead of cropping the sides
+	var view := get_viewport().get_visible_rect().size
+	if view.x / view.y < 16.0 / 9.0 - 0.01:
+		station_camera.keep_aspect = Camera3D.KEEP_WIDTH
+		station_camera.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(STATION_FOV * 0.5)) * 16.0 / 9.0))
+	else:
+		station_camera.keep_aspect = Camera3D.KEEP_HEIGHT
+		station_camera.fov = STATION_FOV
 
 func _setup_soft_steam() -> void:
 	if steam_particles:
@@ -199,17 +210,13 @@ func _build_grill_slot_meshes() -> void:
 			"chime_played": false
 		})
 
-func _build_serving_plate_and_hover_tooltip() -> void:
+func _build_serving_plate() -> void:
 	# Customer serving plate on the front-center counter (click to serve the selected hot dog)
 	serving_plate_root = Node3D.new()
 	serving_plate_root.position = PLATE_POS
 	add_child(serving_plate_root)
 	ModelLibrary.prop(serving_plate_root, "kitchen", "Plate")
 	served_plate_slot = _create_hotdog_slot_rig(serving_plate_root, Vector3(0.0, 0.042, 0.0), Vector3(0.86, 0.86, 0.82), 0.0)
-	
-	# Single context tooltip, only visible while hovering something
-	hover_tooltip = ProceduralAssets.build_floating_action_pill(self, "", "", Vector3.ZERO)
-	hover_tooltip["root"].visible = false
 
 func _on_order_created(_order: Dictionary) -> void:
 	status_feedback_msg = ""
@@ -224,8 +231,7 @@ func clear_served_plate() -> void:
 func _on_game_state_changed(new_state: GameManager.GameState) -> void:
 	if new_state == GameManager.GameState.MAIN_MENU:
 		prompt_label.visible = false
-		if not hover_tooltip.is_empty():
-			hover_tooltip["root"].visible = false
+		hover_changed.emit("", Vector2.ZERO)
 		if not active_bun_selector.is_empty():
 			active_bun_selector["root"].visible = false
 		if not fp_hands.is_empty():
@@ -243,8 +249,7 @@ func _on_game_state_changed(new_state: GameManager.GameState) -> void:
 			steam_particles.emitting = true
 	elif new_state == GameManager.GameState.GAMEPLAY_ROAM and not is_active:
 		prompt_label.visible = true
-		if not hover_tooltip.is_empty():
-			hover_tooltip["root"].visible = false
+		hover_changed.emit("", Vector2.ZERO)
 		if not active_bun_selector.is_empty():
 			active_bun_selector["root"].visible = false
 		if not fp_hands.is_empty():
@@ -292,8 +297,7 @@ func exit_station() -> void:
 		return
 	is_active = false
 	prompt_label.visible = true
-	if not hover_tooltip.is_empty():
-		hover_tooltip["root"].visible = false
+	hover_changed.emit("", Vector2.ZERO)
 	if not active_bun_selector.is_empty():
 		active_bun_selector["root"].visible = false
 	if not fp_hands.is_empty():
@@ -461,8 +465,7 @@ func _get_dynamic_candidates() -> Array[Dictionary]:
 func _update_hovered_object() -> void:
 	if not is_active or not station_camera:
 		hovered_action = {}
-		if not hover_tooltip.is_empty():
-			hover_tooltip["root"].visible = false
+		hover_changed.emit("", Vector2.ZERO)
 		return
 		
 	var mouse_pos := get_viewport().get_mouse_position()
@@ -480,21 +483,11 @@ func _update_hovered_object() -> void:
 				best_cand = c
 				
 	hovered_action = best_cand
-	if not hover_tooltip.is_empty():
-		if hovered_action.is_empty():
-			hover_tooltip["root"].visible = false
-		else:
-			hover_tooltip["root"].visible = true
-			hover_tooltip["root"].position = (hovered_action["pos"] as Vector3) + Vector3(0.0, 0.14, 0.0)
-			var lbl: Label3D = hover_tooltip["label"]
-			var caption := String(hovered_action["label"])
-			if lbl.text != caption:
-				lbl.text = caption
-				# Fit the dark pill to the text (it used to stay at its initial width)
-				var text_w := lbl.font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, lbl.font_size).x if lbl.font else ThemeDB.fallback_font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, lbl.font_size).x
-				(hover_tooltip["quad"] as QuadMesh).size.x = text_w * lbl.pixel_size + 0.05
-			var bg_mat: StandardMaterial3D = hover_tooltip["bg_mat"]
-			bg_mat.albedo_color = Color(0.14, 0.16, 0.18, 0.88)
+	if hovered_action.is_empty():
+		hover_changed.emit("", Vector2.ZERO)
+	else:
+		var anchor := to_global((hovered_action["pos"] as Vector3) + Vector3(0.0, 0.14, 0.0))
+		hover_changed.emit(String(hovered_action["label"]), station_camera.unproject_position(anchor))
 
 func _execute_hovered_action(act: Dictionary) -> void:
 	var t := String(act.get("type", ""))
@@ -868,32 +861,24 @@ func _emit_state() -> void:
 			active_grill_count += 1
 			primary_prog = maxf(primary_prog, float(s["progress"]))
 			
-	var bun_count := 0
-	var bun_summaries: Array[String] = []
+	var buns: Array[Dictionary] = []
 	for i in range(bun_slots.size()):
 		var b: Dictionary = bun_slots[i]
 		if b["has_bun"]:
-			bun_count += 1
-			if primary_prog <= 0.0 and float(b["sausage_doneness"]) >= 0.0:
-				primary_prog = float(b["sausage_doneness"])
-			var sel_mark := "⭐" if i == selected_bun_index else ""
-			var b_name := "Susamlı" if b["bun_type"] == "sesame" else "Klasik"
-			var s_state := "Sosisli" if float(b["sausage_doneness"]) >= 0.0 else "Boş"
-			var extras: Array = []
-			for sc in b["sauces"]: extras.append(String(sc))
-			for gr in b["garnishes"]: extras.append(String(gr))
-			var extra_str := (" [" + ", ".join(extras) + "]") if not extras.is_empty() else ""
-			bun_summaries.append("%s#%d %s (%s)%s" % [sel_mark, i + 1, b_name, s_state, extra_str])
-			
+			buns.append({
+				"slot": i,
+				"type": b["bun_type"],
+				"has_sausage": float(b["sausage_doneness"]) >= 0.0,
+				"extras": b["sauces"] + b["garnishes"],
+				"selected": i == selected_bun_index
+			})
+	
 	cooking_state_updated.emit({
-		"is_sausage_on_grill": active_grill_count > 0,
 		"active_grill_count": active_grill_count,
 		"grill_capacity": GameManager.grill_capacity,
 		"cooking_progress": primary_prog,
-		"bun_count": bun_count,
 		"max_buns": MAX_BUN_SLOTS,
-		"selected_bun_index": selected_bun_index,
-		"bun_summaries": bun_summaries,
+		"buns": buns,
 		"feedback_msg": status_feedback_msg,
-		"order_text": String(GameManager.current_customer_order.get("order_text", ""))
+		"order": GameManager.current_customer_order
 	})
