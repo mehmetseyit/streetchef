@@ -1,6 +1,6 @@
 extends CharacterBody3D
 
-const ProceduralAssets = preload("res://scripts/world/procedural_assets.gd")
+const CharacterRig = preload("res://scripts/world/character_rig.gd")
 
 @export var speed: float = 4.5
 @export var acceleration: float = 12.0
@@ -11,8 +11,6 @@ const ProceduralAssets = preload("res://scripts/world/procedural_assets.gd")
 @onready var interaction_ray: RayCast3D = $InteractionRay
 
 var is_interacting: bool = false
-var rig_parts: Dictionary = {}
-var anim_time: float = 0.0
 var chef_visual: Node3D = null
 
 func _ready() -> void:
@@ -21,17 +19,7 @@ func _ready() -> void:
 	chef_visual = Node3D.new()
 	chef_visual.name = "ChefVisual"
 	add_child(chef_visual)
-	rig_parts = ProceduralAssets.build_stylized_character(chef_visual, {
-		"is_chef": true,
-		"has_beard": true,
-		"skin": "#EA9E70",
-		"hair": "#3B2516",
-		"shirt": "#247A73",
-		"outer": "#FAF6EE",
-		"pants": "#3D352E",
-		"shoes": "#261E1A"
-	})
-	_pose_chef_at_counter(true)
+	CharacterRig.create(chef_visual, "chef").cooking = true
 	GameManager.state_changed.connect(_on_state_changed)
 	_on_state_changed(GameManager.current_state)
 
@@ -40,18 +28,6 @@ func _on_state_changed(new_state: GameManager.GameState) -> void:
 		chef_visual.visible = (new_state == GameManager.GameState.MAIN_MENU)
 	if new_state == GameManager.GameState.GAMEPLAY_ROAM:
 		spring_arm.rotation = Vector3.ZERO
-
-func _pose_chef_at_counter(at_counter: bool) -> void:
-	if rig_parts.is_empty():
-		return
-	var l_arm: Node3D = rig_parts["left_arm"]
-	var r_arm: Node3D = rig_parts["right_arm"]
-	if at_counter:
-		l_arm.rotation_degrees = Vector3(-42.0, 15.0, 12.0)
-		r_arm.rotation_degrees = Vector3(-48.0, -18.0, -12.0)
-	else:
-		l_arm.rotation_degrees = Vector3.ZERO
-		r_arm.rotation_degrees = Vector3.ZERO
 
 func _unhandled_input(event: InputEvent) -> void:
 	if GameManager.current_state == GameManager.GameState.GAMEPLAY_ROAM or GameManager.current_state == GameManager.GameState.PAUSED:
@@ -72,17 +48,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	if GameManager.current_state == GameManager.GameState.MAIN_MENU:
-		_pose_chef_at_counter(true)
-		if not rig_parts.is_empty():
-			anim_time += delta
-			rig_parts["head"].rotation.y = sin(anim_time * 1.5) * 0.12
-			rig_parts["right_arm"].rotation_degrees.x = -48.0 + sin(anim_time * 4.0) * 6.0
 		return
 		
 	if is_interacting or GameManager.current_state != GameManager.GameState.GAMEPLAY_ROAM:
 		velocity = Vector3.ZERO
 		move_and_slide()
-		_pose_chef_at_counter(true)
 		return
 	
 	if not is_on_floor():
@@ -99,19 +69,9 @@ func _physics_process(delta: float) -> void:
 	if direction != Vector3.ZERO:
 		velocity.x = lerpf(velocity.x, direction.x * speed, acceleration * delta)
 		velocity.z = lerpf(velocity.z, direction.z * speed, acceleration * delta)
-		anim_time += delta * 9.0
-		if not rig_parts.is_empty():
-			rig_parts["left_leg"].rotation.x = sin(anim_time) * 0.45
-			rig_parts["right_leg"].rotation.x = -sin(anim_time) * 0.45
-			rig_parts["left_arm"].rotation.x = -sin(anim_time) * 0.35
-			rig_parts["right_arm"].rotation.x = sin(anim_time) * 0.35
 	else:
 		velocity.x = lerpf(velocity.x, 0.0, acceleration * delta)
 		velocity.z = lerpf(velocity.z, 0.0, acceleration * delta)
-		if not rig_parts.is_empty():
-			rig_parts["left_leg"].rotation.x = lerpf(rig_parts["left_leg"].rotation.x, 0.0, 10.0 * delta)
-			rig_parts["right_leg"].rotation.x = lerpf(rig_parts["right_leg"].rotation.x, 0.0, 10.0 * delta)
-			_pose_chef_at_counter(false)
 	
 	move_and_slide()
 	

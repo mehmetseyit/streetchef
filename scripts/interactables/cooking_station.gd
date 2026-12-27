@@ -1,6 +1,26 @@
 extends StaticBody3D
 
 const ProceduralAssets = preload("res://scripts/world/procedural_assets.gd")
+const ModelLibrary = preload("res://scripts/world/model_library.gd")
+
+# Countertop layout (station space, counter surface at y = 1.075). Nothing here overlaps;
+# click targets are derived from these same nodes in _get_dynamic_candidates().
+const COUNTER_Y := 1.0755
+const GRILL_POS := Vector3(-0.385, 1.118, 0.02)
+const GRILL_SAUSAGE_Y := 1.205
+const BOARD_POS := Vector3(0.21, 1.0915, 0.02)
+const BUN_SLOT_Y := 1.147
+const BUN_TRAY_POS := Vector3(0.58, COUNTER_Y, 0.02)
+const SAUSAGE_PACK_POS := Vector3(-0.62, COUNTER_Y, -0.37)
+const PICKLE_POS := Vector3(0.80, COUNTER_Y, 0.225)
+const ONION_POS := Vector3(0.80, COUNTER_Y, -0.02)
+const PLATE_POS := Vector3(0.0, 1.084, 0.42)
+const BOTTLE_POS := {
+	"ketchup": Vector3(0.56, COUNTER_Y, 0.36),
+	"mustard": Vector3(0.42, COUNTER_Y, 0.38),
+	"mayo": Vector3(-0.60, COUNTER_Y, 0.36),
+	"bbq": Vector3(-0.74, COUNTER_Y, 0.34)
+}
 
 signal cooking_state_updated(state: Dictionary)
 
@@ -8,18 +28,11 @@ const MAX_BUN_SLOTS: int = 3
 
 @onready var station_camera: Camera3D = $StationCamera
 @onready var grill_mesh: MeshInstance3D = $GrillMesh
+@onready var board_mesh: MeshInstance3D = $CuttingBoardMesh
 @onready var prompt_label: Label3D = $PromptLabel
 @onready var grill_slots_root: Node3D = $GrillSlots
 @onready var steam_particles: CPUParticles3D = $SteamParticles
 @onready var bun_slot: Node3D = $BunSlot
-@onready var bun_mesh: MeshInstance3D = $BunSlot/BunMesh
-@onready var bun_sausage_mesh: MeshInstance3D = $BunSlot/BunSausageMesh
-@onready var mustard_strip: MeshInstance3D = $BunSlot/MustardStrip
-@onready var ketchup_strip: MeshInstance3D = $BunSlot/KetchupStrip
-@onready var mayo_strip: MeshInstance3D = $BunSlot/MayoStrip
-@onready var bbq_strip: MeshInstance3D = $BunSlot/BBQStrip
-@onready var pickles_mesh: MeshInstance3D = $BunSlot/PicklesMesh
-@onready var onions_mesh: MeshInstance3D = $BunSlot/OnionsMesh
 
 var current_player: Node3D = null
 var is_active: bool = false
@@ -53,8 +66,7 @@ var hover_tooltip: Dictionary = {}
 var hovered_action: Dictionary = {}
 
 var status_feedback_msg: String = ""
-var puff_clouds: Array[Node3D] = []
-var puff_time: float = 0.0
+var anim_time: float = 0.0
 
 func _ready() -> void:
 	prompt_label.text = "[E] Tezgaha Geç"
@@ -72,13 +84,9 @@ func _ready() -> void:
 	_setup_soft_steam()
 	_build_spacious_countertop_layout()
 	_build_grill_slot_meshes()
-	_build_high_poly_assembly_meshes()
+	_build_assembly_slots()
 	_build_serving_plate_and_hover_tooltip()
-	fp_hands = ProceduralAssets.build_chef_fp_hands(self)
-	fp_hands["left_hand"].position = Vector3(0.24, 1.18, -0.32)
-	fp_hands["right_hand"].position = Vector3(-0.22, 1.18, -0.28)
-	fp_hands["left_rest"] = fp_hands["left_hand"].position
-	fp_hands["right_rest"] = fp_hands["right_hand"].position
+	_build_fp_hands()
 	fp_hands["root"].visible = false
 	
 	reset_station()
@@ -91,264 +99,43 @@ func _ready() -> void:
 
 func _setup_soft_steam() -> void:
 	if steam_particles:
-		steam_particles.position = Vector3(-0.34, 1.26, 0.02)
+		steam_particles.position = GRILL_POS + Vector3(0.0, 0.10, 0.02)
 		var qm := QuadMesh.new()
-		qm.size = Vector2(0.28, 0.28)
+		qm.size = Vector2(0.24, 0.24)
 		qm.material = ProceduralAssets.create_soft_steam_material()
 		steam_particles.mesh = qm
-	
-	var puff_mat := StandardMaterial3D.new()
-	puff_mat.albedo_color = Color(0.99, 0.98, 0.96)
-	puff_mat.roughness = 0.85
-	puff_clouds.clear()
-	for i in range(5):
-		var cl := Node3D.new()
-		cl.position = Vector3(-0.34 + float(i % 2) * 0.10, 1.28 + float(i) * 0.09, 0.02)
-		add_child(cl)
-		for sub in [
-			{"p": Vector3(0.0, 0.0, 0.0), "r": 0.024},
-			{"p": Vector3(0.016, 0.007, 0.005), "r": 0.018},
-			{"p": Vector3(-0.015, 0.005, -0.005), "r": 0.017}
-		]:
-			var mi := MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = sub["r"]
-			sm.height = sub["r"] * 2.0
-			sm.radial_segments = 16
-			sm.rings = 8
-			mi.mesh = sm
-			mi.position = sub["p"]
-			mi.material_override = puff_mat
-			cl.add_child(mi)
-		puff_clouds.append(cl)
 
 func _build_spacious_countertop_layout() -> void:
-	# 1. Center-Right Cast-Iron Griddle (x = -0.34, z = 0.02)
-	if grill_mesh:
-		grill_mesh.position = Vector3(-0.34, 1.105, 0.02)
-		grill_mesh.mesh = ProceduralAssets.create_beveled_box_mesh(Vector3(0.68, 0.085, 0.44))
-		var casing_mat := ProceduralAssets.create_cozy_clay_material("#26282B", 0.45, 0.45)
-		grill_mesh.material_override = casing_mat
-		
-		var iron_mat := ProceduralAssets.create_cozy_clay_material("#1E2023", 0.42, 0.70)
-		var stainless_rim := ProceduralAssets.create_cozy_clay_material("#B0B8C0", 0.28, 0.65)
-		
-		# Stainless steel outer well perimeter
-		var well_rim := MeshInstance3D.new()
-		well_rim.mesh = ProceduralAssets.create_beveled_box_mesh(Vector3(0.64, 0.015, 0.40))
-		well_rim.position = Vector3(0.0, 0.042, 0.0)
-		well_rim.material_override = stainless_rim
-		grill_mesh.add_child(well_rim)
-		
-		# Deep charcoal / embers heating plate under the grates (soft radiant heat glow, zero neon strips!)
-		var glow_mat := StandardMaterial3D.new()
-		glow_mat.albedo_color = Color.from_string("#1E100A", Color.BLACK)
-		glow_mat.emission_enabled = true
-		glow_mat.emission = Color.from_string("#B83610", Color.ORANGE_RED)
-		glow_mat.emission_energy_multiplier = 0.55
-		
-		var plate := MeshInstance3D.new()
-		plate.mesh = ProceduralAssets.create_beveled_box_mesh(Vector3(0.60, 0.012, 0.36))
-		plate.position = Vector3(0.0, 0.044, 0.0)
-		plate.material_override = glow_mat
-		grill_mesh.add_child(plate)
-		
-		# 13 Seasoned Cast-Iron Grate Ribs with beveled tops
-		for r_i in range(13):
-			var rx := -0.270 + float(r_i) * 0.045
-			var ridge := MeshInstance3D.new()
-			ridge.mesh = ProceduralAssets.create_beveled_box_mesh(Vector3(0.016, 0.016, 0.35))
-			ridge.position = Vector3(rx, 0.052, 0.0)
-			ridge.material_override = iron_mat
-			grill_mesh.add_child(ridge)
-		
-		var knob_mat := ProceduralAssets.create_cozy_clay_material("#B8B2A8", 0.38, 0.35)
-		var knob := MeshInstance3D.new()
-		var km := CylinderMesh.new()
-		km.top_radius = 0.020
-		km.bottom_radius = 0.022
-		km.height = 0.022
-		knob.mesh = km
-		knob.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		knob.position = Vector3(0.26, -0.005, -0.225)
-		knob.material_override = knob_mat
-		grill_mesh.add_child(knob)
-		
-		var sw_mat := StandardMaterial3D.new()
-		sw_mat.albedo_color = Color(0.95, 0.22, 0.16)
-		sw_mat.emission_enabled = true
-		sw_mat.emission = Color(0.95, 0.20, 0.12)
-		sw_mat.emission_energy_multiplier = 1.4
-		var sw := MeshInstance3D.new()
-		var swm := BoxMesh.new()
-		swm.size = Vector3(0.018, 0.012, 0.010)
-		sw.mesh = swm
-		sw.position = Vector3(0.20, -0.005, -0.222)
-		sw.material_override = sw_mat
-		grill_mesh.add_child(sw)
+	grill_mesh.position = GRILL_POS
+	grill_mesh.mesh = ModelLibrary.mesh("kitchen", "Grill")
+	grill_slots_root.position = Vector3(GRILL_POS.x, GRILL_SAUSAGE_Y, GRILL_POS.z)
+	board_mesh.position = BOARD_POS
+	board_mesh.mesh = ModelLibrary.mesh("kitchen", "Board")
+	bun_slot.position = Vector3(BOARD_POS.x, BUN_SLOT_Y, BOARD_POS.z)
 	
-	if grill_slots_root:
-		grill_slots_root.position = Vector3(-0.34, 1.185, 0.04)
-	
-	# 2. Compact Butcher Sausage Pack placed on the empty near-right counter space close to the chef!
-	sausage_pack_node = ProceduralAssets.build_sausage_butcher_pack(self)
-	sausage_pack_node.position = Vector3(-0.64, 1.082, -0.20)
-	sausage_pack_node.rotation_degrees = Vector3(0.0, 16.0, 0.0)
-	
-	# 3. Center Chef's Warm Butcher Prep Board with Perimeter Juice Groove (x = +0.12, z = 0.02)
-	var cb := get_node_or_null("CuttingBoardMesh") as MeshInstance3D
-	if cb:
-		cb.position = Vector3(0.12, 1.092, 0.02)
-		cb.mesh = ProceduralAssets.create_beveled_box_mesh(Vector3(0.52, 0.032, 0.42))
-		cb.material_override = ProceduralAssets.create_wood_plank_material("#DE8534", "#7E3B12", 4)
-		
-		# Carved perimeter groove in dark wood
-		var groove_mat := ProceduralAssets.create_cozy_clay_material("#5E2D0E", 0.68)
-		for gz_off in [-0.185, 0.185]:
-			var gb := MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			bm.size = Vector3(0.46, 0.003, 0.012)
-			gb.mesh = bm
-			gb.position = Vector3(0.0, 0.017, gz_off)
-			gb.material_override = groove_mat
-			cb.add_child(gb)
-		for gx_off in [-0.235, 0.235]:
-			var gb := MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			bm.size = Vector3(0.012, 0.003, 0.38)
-			gb.mesh = bm
-			gb.position = Vector3(gx_off, 0.017, 0.0)
-			gb.material_override = groove_mat
-			cb.add_child(gb)
-			
-	if bun_slot:
-		bun_slot.position = Vector3(0.12, 1.132, 0.02)
-	
-	# 4. Sleek Bakery Bun Tray (x = +0.52, z = 0.02) with 2 plump golden brioche buns (matching Reference Image 2!)
-	bread_basket_node = ProceduralAssets.build_wicker_bread_basket(self)
-	bread_basket_node.position = Vector3(0.52, 1.08, 0.02)
-	
-	# 5. Close, Tilted & Unmistakable Garnish Prep Pans on the Left Side:
-	# Near-Left Onion Prep Tray with Whole 3D Onions + Caramelized Rings (x = +0.80, z = -0.20)
-	onion_bowl_node = ProceduralAssets.build_onion_prep_container(self)
-	onion_bowl_node.position = Vector3(0.80, 1.085, -0.20)
-	onion_bowl_node.rotation_degrees = Vector3(-11.0, -14.0, 0.0)
-	
-	# Mid-Left Pickle Prep Pan with Chunky Green Pickle Slices + Whole Gherkins (x = +0.80, z = +0.10)
-	pickle_bowl_node = ProceduralAssets.build_pickle_prep_container(self)
-	pickle_bowl_node.position = Vector3(0.80, 1.085, 0.10)
-	pickle_bowl_node.rotation_degrees = Vector3(-11.0, -10.0, 0.0)
-	
-	# 6. Squeeze Bottles Grouped Cleanly (Left: Ketchup & Mustard | Right: Mayo & BBQ)
-	# Leaving the center customer view and serving plate completely open and unobstructed!
-	bottle_nodes["ketchup"] = _build_squeeze_bottle(Vector3(0.54, 1.08, 0.32), Color.from_string("#D93426", Color.RED))
-	bottle_nodes["mustard"] = _build_squeeze_bottle(Vector3(0.40, 1.08, 0.34), Color.from_string("#F2C418", Color.YELLOW))
-	bottle_nodes["mayo"] = _build_squeeze_bottle(Vector3(-0.66, 1.08, 0.24), Color.from_string("#FAF6E6", Color.ANTIQUE_WHITE))
-	bottle_nodes["bbq"] = _build_squeeze_bottle(Vector3(-0.78, 1.08, 0.20), Color.from_string("#661E14", Color.DARK_RED))
+	bread_basket_node = ModelLibrary.prop(self, "kitchen", "BunTray", BUN_TRAY_POS)
+	sausage_pack_node = ModelLibrary.prop(self, "kitchen", "SausagePack", SAUSAGE_PACK_POS, Vector3(0.0, 196.0, 0.0))
+	pickle_bowl_node = ModelLibrary.prop(self, "kitchen", "PicklePan", PICKLE_POS)
+	onion_bowl_node = ModelLibrary.prop(self, "kitchen", "OnionPan", ONION_POS)
+	for sauce_id in BOTTLE_POS:
+		bottle_nodes[sauce_id] = ModelLibrary.prop(self, "kitchen", "Bottle_" + sauce_id, BOTTLE_POS[sauce_id])
 
-func _build_garnish_bowl(pos: Vector3, is_pickles: bool) -> Node3D:
+func _build_fp_hands() -> void:
 	var root := Node3D.new()
-	root.position = pos
 	add_child(root)
-	var bowl_mat := StandardMaterial3D.new()
-	bowl_mat.albedo_color = Color(0.96, 0.94, 0.90)
-	bowl_mat.roughness = 0.25
-	
-	var bowl := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.078
-	cm.bottom_radius = 0.056
-	cm.height = 0.055
-	cm.radial_segments = 28
-	bowl.mesh = cm
-	bowl.position = Vector3(0.0, 0.028, 0.0)
-	bowl.material_override = bowl_mat
-	root.add_child(bowl)
-	
-	if is_pickles:
-		var p_fill := ProceduralAssets.build_pickle_medallions(root)
-		p_fill.position = Vector3(0.0, -0.012, 0.0)
-		p_fill.scale = Vector3(0.45, 1.0, 0.85)
-	else:
-		var o_fill := ProceduralAssets.build_onion_rings(root)
-		o_fill.position = Vector3(0.0, -0.015, 0.0)
-		o_fill.scale = Vector3(0.45, 1.0, 0.85)
-	return root
+	var left := ModelLibrary.prop(root, "kitchen", "HandL", Vector3(0.24, 1.18, -0.32), Vector3(10.0, -14.0, 6.0), false)
+	var right := ModelLibrary.prop(root, "kitchen", "HandR", Vector3(-0.22, 1.235, -0.30), Vector3(-2.0, 10.0, -4.0), false)
+	fp_hands = {"root": root, "left_hand": left, "right_hand": right, "left_rest": left.position, "right_rest": right.position}
+	root.visible = false
 
-func _build_squeeze_bottle(pos: Vector3, col: Color) -> Node3D:
-	var b_root := Node3D.new()
-	b_root.position = pos
-	add_child(b_root)
-	
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.roughness = 0.28
-	mat.clearcoat_enabled = true
-	mat.clearcoat = 0.65
-	mat.clearcoat_roughness = 0.18
-	
-	var collar_mat := StandardMaterial3D.new()
-	collar_mat.albedo_color = Color.from_string("#F8F3EA", Color.WHITE)
-	collar_mat.roughness = 0.40
-	
-	# Contoured, slightly chubby cartoon squeeze bottle body (matching Reference Image 2!)
-	var body_mid := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.038
-	cm.bottom_radius = 0.042
-	cm.height = 0.12
-	cm.radial_segments = 28
-	body_mid.mesh = cm
-	body_mid.position = Vector3(0.0, 0.068, 0.0)
-	body_mid.material_override = mat
-	b_root.add_child(body_mid)
-	
-	# Rounded bottom base
-	var bot_round := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.042
-	sm.height = 0.035
-	sm.radial_segments = 28
-	bot_round.mesh = sm
-	bot_round.position = Vector3(0.0, 0.016, 0.0)
-	bot_round.material_override = mat
-	b_root.add_child(bot_round)
-	
-	# Rounded top shoulder
-	var top_shoulder := MeshInstance3D.new()
-	var sm_top := SphereMesh.new()
-	sm_top.radius = 0.038
-	sm_top.height = 0.032
-	sm_top.radial_segments = 28
-	top_shoulder.mesh = sm_top
-	top_shoulder.position = Vector3(0.0, 0.126, 0.0)
-	top_shoulder.material_override = mat
-	b_root.add_child(top_shoulder)
-	
-	# Ribbed Screw Collar / Ring
-	var collar := MeshInstance3D.new()
-	var col_m := CylinderMesh.new()
-	col_m.top_radius = 0.024
-	col_m.bottom_radius = 0.026
-	col_m.height = 0.018
-	col_m.radial_segments = 24
-	collar.mesh = col_m
-	collar.position = Vector3(0.0, 0.148, 0.0)
-	collar.material_override = collar_mat
-	b_root.add_child(collar)
-	
-	# Conical Squirt Nozzle
-	var tip := MeshInstance3D.new()
-	var tm := CylinderMesh.new()
-	tm.top_radius = 0.005
-	tm.bottom_radius = 0.018
-	tm.height = 0.046
-	tip.mesh = tm
-	tip.position = Vector3(0.0, 0.176, 0.0)
-	tip.material_override = mat
-	b_root.add_child(tip)
-	
-	return b_root
+## A sausage with its own material copy, so each one browns at its own pace.
+func _create_sausage(parent: Node3D, pos: Vector3, rot_deg: Vector3 = Vector3.ZERO, scl: float = 1.0) -> Dictionary:
+	var mi := ModelLibrary.prop(parent, "kitchen", "Sausage", pos, rot_deg)
+	mi.scale = Vector3.ONE * scl
+	var mat := ModelLibrary.material("Sausage").duplicate() as ShaderMaterial
+	mi.material_override = mat
+	mi.visible = false
+	return {"root": mi, "shader_mat": mat}
 
 func _create_hotdog_slot_rig(parent: Node3D, pos: Vector3, slot_scale: Vector3, rot_y: float = 90.0) -> Dictionary:
 	var slot_root := Node3D.new()
@@ -357,38 +144,25 @@ func _create_hotdog_slot_rig(parent: Node3D, pos: Vector3, slot_scale: Vector3, 
 	slot_root.scale = slot_scale
 	parent.add_child(slot_root)
 	
-	var b_rig := ProceduralAssets.build_high_poly_bun(slot_root)
-	b_rig["root"].position = Vector3(0.0, -0.02, 0.0)
-	b_rig["root"].visible = false
-	
-	var s_rig := ProceduralAssets.build_high_poly_sausage(slot_root)
-	s_rig["root"].position = Vector3(0.0, 0.025, 0.0)
-	s_rig["root"].visible = false
-	
-	var m_wave := ProceduralAssets.build_wavy_sauce_ribbon(slot_root, Color(0.96, 0.78, 0.14), -0.007, 0.0)
-	m_wave.visible = false
-	var k_wave := ProceduralAssets.build_wavy_sauce_ribbon(slot_root, Color(0.84, 0.12, 0.10), 0.007, 1.6)
-	k_wave.visible = false
-	var my_wave := ProceduralAssets.build_wavy_sauce_ribbon(slot_root, Color(0.99, 0.97, 0.85), -0.014, 3.1)
-	my_wave.visible = false
-	var bq_wave := ProceduralAssets.build_wavy_sauce_ribbon(slot_root, Color(0.30, 0.09, 0.05), 0.014, 4.5)
-	bq_wave.visible = false
-	var p_rig := ProceduralAssets.build_pickle_medallions(slot_root)
-	p_rig.visible = false
-	var o_rig := ProceduralAssets.build_onion_rings(slot_root)
-	o_rig.visible = false
+	var bun := ModelLibrary.prop(slot_root, "kitchen", "Bun")
+	var seeds := ModelLibrary.prop(bun, "kitchen", "BunSeeds", Vector3.ZERO, Vector3.ZERO, false)
+	bun.visible = false
+	var toppings := {}
+	for part in ["Sauce_mustard", "Sauce_ketchup", "Sauce_mayo", "Sauce_bbq", "Pickles", "Onions"]:
+		toppings[part] = ModelLibrary.prop(slot_root, "kitchen", part, Vector3.ZERO, Vector3.ZERO, false)
+		toppings[part].visible = false
 	
 	return {
 		"root": slot_root,
 		"base_pos": pos,
-		"bun_rig": b_rig,
-		"sausage_rig": s_rig,
-		"mustard_wave": m_wave,
-		"ketchup_wave": k_wave,
-		"mayo_wave": my_wave,
-		"bbq_wave": bq_wave,
-		"pickles_rig": p_rig,
-		"onions_rig": o_rig,
+		"bun_rig": {"root": bun, "seeds_root": seeds},
+		"sausage_rig": _create_sausage(slot_root, Vector3(0.0, 0.025, 0.0)),
+		"mustard_wave": toppings["Sauce_mustard"],
+		"ketchup_wave": toppings["Sauce_ketchup"],
+		"mayo_wave": toppings["Sauce_mayo"],
+		"bbq_wave": toppings["Sauce_bbq"],
+		"pickles_rig": toppings["Pickles"],
+		"onions_rig": toppings["Onions"],
 		"has_bun": false,
 		"bun_type": "classic",
 		"sausage_doneness": -1.0,
@@ -397,34 +171,27 @@ func _create_hotdog_slot_rig(parent: Node3D, pos: Vector3, slot_scale: Vector3, 
 		"garnishes": []
 	}
 
-func _build_high_poly_assembly_meshes() -> void:
-	for legacy in [bun_mesh, bun_sausage_mesh, mustard_strip, ketchup_strip, mayo_strip, bbq_strip, pickles_mesh, onions_mesh]:
-		if legacy:
-			legacy.visible = false
-	
+func _build_assembly_slots() -> void:
 	bun_slots.clear()
-	# Clean 0.16m spacing between the 3 buns on the 0.50m wide wooden board!
-	var x_offsets := [0.16, 0.0, -0.16]
+	# 3 buns side by side on the board, 0.15 m apart
+	var x_offsets := [0.15, 0.0, -0.15]
 	for i in range(MAX_BUN_SLOTS):
-		var slot_dict := _create_hotdog_slot_rig(bun_slot, Vector3(x_offsets[i], 0.0, 0.0), Vector3(0.80, 0.84, 0.72), 90.0)
-		bun_slots.append(slot_dict)
+		bun_slots.append(_create_hotdog_slot_rig(bun_slot, Vector3(x_offsets[i], 0.0, 0.0), Vector3(0.80, 0.82, 0.72), 90.0))
 	
-	# 3D Active Bun Selector (Glowing Golden Frame + Bobbing 3D Pointer Arrow above the selected hot dog!)
-	active_bun_selector = ProceduralAssets.build_active_bun_selector(bun_slot)
-	active_bun_selector["root"].visible = false
+	# Glowing frame + bobbing arrow around the hot dog being worked on
+	var sel := Node3D.new()
+	bun_slot.add_child(sel)
+	ModelLibrary.prop(sel, "kitchen", "SelectorFrame", Vector3(0.0, -0.049, 0.0), Vector3.ZERO, false)
+	var arrow := ModelLibrary.prop(sel, "kitchen", "SelectorArrow", Vector3(0.0, 0.10, 0.0), Vector3.ZERO, false)
+	active_bun_selector = {"root": sel, "arrow": arrow}
+	sel.visible = false
 
 func _build_grill_slot_meshes() -> void:
 	grill_slots.clear()
 	grill_sausages.clear()
-	# 4 well-spaced parallel grill slots across the griddle so each sausage is easy to click individually!
-	var x_offsets := [0.21, 0.07, -0.07, -0.21]
-	for i in range(4):
-		var s_rig := ProceduralAssets.build_high_poly_sausage(grill_slots_root)
-		s_rig["root"].position = Vector3(x_offsets[i], 0.0, 0.0)
-		s_rig["root"].rotation_degrees = Vector3(0.0, 90.0, 0.0)
-		s_rig["root"].scale = Vector3(0.90, 0.90, 0.90)
-		s_rig["root"].visible = false
-		grill_sausages.append(s_rig)
+	# 4 well-spaced parallel grill slots so each sausage is easy to click individually
+	for x in [0.21, 0.07, -0.07, -0.21]:
+		grill_sausages.append(_create_sausage(grill_slots_root, Vector3(x, 0.0, 0.0), Vector3(0.0, 90.0, 0.0), 0.90))
 		grill_slots.append({
 			"active": false,
 			"progress": 0.0,
@@ -433,48 +200,14 @@ func _build_grill_slot_meshes() -> void:
 		})
 
 func _build_serving_plate_and_hover_tooltip() -> void:
-	# Porcelain Customer Serving Plate on the front-center counter (Click to serve the selected hot dog!)
+	# Customer serving plate on the front-center counter (click to serve the selected hot dog)
 	serving_plate_root = Node3D.new()
-	serving_plate_root.position = Vector3(0.0, 1.082, 0.42)
+	serving_plate_root.position = PLATE_POS
 	add_child(serving_plate_root)
+	ModelLibrary.prop(serving_plate_root, "kitchen", "Plate")
+	served_plate_slot = _create_hotdog_slot_rig(serving_plate_root, Vector3(0.0, 0.042, 0.0), Vector3(0.86, 0.86, 0.82), 0.0)
 	
-	var plate_mat := StandardMaterial3D.new()
-	plate_mat.albedo_color = Color(0.98, 0.97, 0.94)
-	plate_mat.roughness = 0.15
-	plate_mat.clearcoat_enabled = true
-	plate_mat.clearcoat = 0.85
-	plate_mat.clearcoat_roughness = 0.15
-	
-	var rim_mat := StandardMaterial3D.new()
-	rim_mat.albedo_color = Color.from_string("#C86B30", Color.ORANGE)
-	rim_mat.roughness = 0.28
-	
-	var plate_mi := MeshInstance3D.new()
-	var pcm := CylinderMesh.new()
-	pcm.top_radius = 0.170
-	pcm.bottom_radius = 0.135
-	pcm.height = 0.016
-	pcm.radial_segments = 36
-	plate_mi.mesh = pcm
-	plate_mi.scale = Vector3(1.24, 1.0, 0.80)
-	plate_mi.material_override = plate_mat
-	serving_plate_root.add_child(plate_mi)
-	
-	var rim_mi := MeshInstance3D.new()
-	var rcm := TorusMesh.new()
-	rcm.inner_radius = 0.155
-	rcm.outer_radius = 0.170
-	rcm.rings = 32
-	rcm.ring_segments = 14
-	rim_mi.mesh = rcm
-	rim_mi.position = Vector3(0.0, 0.008, 0.0)
-	rim_mi.scale = Vector3(1.24, 0.45, 0.80)
-	rim_mi.material_override = rim_mat
-	serving_plate_root.add_child(rim_mi)
-	
-	served_plate_slot = _create_hotdog_slot_rig(serving_plate_root, Vector3(0.0, 0.036, 0.0), Vector3(0.86, 0.86, 0.82), 0.0)
-	
-	# Single subtle context tooltip pill (ONLY visible when hovering an object, zero screen clutter!)
+	# Single context tooltip, only visible while hovering something
 	hover_tooltip = ProceduralAssets.build_floating_action_pill(self, "", "", Vector3.ZERO)
 	hover_tooltip["root"].visible = false
 
@@ -508,8 +241,6 @@ func _on_game_state_changed(new_state: GameManager.GameState) -> void:
 				bun_slots[i]["mustard_wave"].visible = true
 		if steam_particles:
 			steam_particles.emitting = true
-		for cl in puff_clouds:
-			cl.visible = true
 	elif new_state == GameManager.GameState.GAMEPLAY_ROAM and not is_active:
 		prompt_label.visible = true
 		if not hover_tooltip.is_empty():
@@ -528,8 +259,6 @@ func _on_game_state_changed(new_state: GameManager.GameState) -> void:
 		_refresh_slot_visuals(served_plate_slot)
 		if steam_particles:
 			steam_particles.emitting = any_active
-		for cl in puff_clouds:
-			cl.visible = any_active
 
 func interact(player: Node3D) -> void:
 	if is_active or GameManager.current_state != GameManager.GameState.GAMEPLAY_ROAM:
@@ -622,8 +351,8 @@ func _update_selected_bun_visual() -> void:
 		var slot: Dictionary = bun_slots[i]
 		var base_p: Vector3 = slot["base_pos"]
 		if i == selected_bun_index and slot["has_bun"]:
-			slot["root"].position = base_p + Vector3(0.0, 0.016, 0.0)
-			slot["root"].scale = Vector3(0.88, 0.90, 0.80)
+			slot["root"].position = base_p + Vector3(0.0, 0.006, 0.0)
+			slot["root"].scale = Vector3(0.84, 0.86, 0.76)
 		else:
 			slot["root"].position = base_p
 			slot["root"].scale = Vector3(0.80, 0.82, 0.72)
@@ -632,7 +361,7 @@ func _update_selected_bun_visual() -> void:
 		if is_active and selected_bun_index >= 0 and selected_bun_index < bun_slots.size() and bun_slots[selected_bun_index]["has_bun"]:
 			active_bun_selector["root"].visible = true
 			var b_pos: Vector3 = bun_slots[selected_bun_index]["base_pos"]
-			active_bun_selector["root"].position = b_pos + Vector3(0.0, 0.016, 0.0)
+			active_bun_selector["root"].position = b_pos
 		else:
 			active_bun_selector["root"].visible = false
 
@@ -641,14 +370,14 @@ func _get_dynamic_candidates() -> Array[Dictionary]:
 	# 1. Sleek Bakery Bun Tray (Left of Cutting Board)
 	list.append({
 		"type": "basket",
-		"pos": Vector3(0.52, 1.14, 0.02),
+		"pos": BUN_TRAY_POS + Vector3(0.0, 0.06, 0.0),
 		"node": bread_basket_node,
 		"label": "🥖 Ekmek Tepsisi (Tahtaya Ekmek Koy)"
 	})
 	# 2. Compact Butcher Sausage Pack (Near-Right empty counter corner close to Chef!)
 	list.append({
 		"type": "sausage_pack",
-		"pos": Vector3(-0.64, 1.13, -0.20),
+		"pos": SAUSAGE_PACK_POS + Vector3(0.0, 0.05, 0.0),
 		"node": sausage_pack_node,
 		"label": "🥩 Sosis Paketi (Izgaraya Sosis Koy)"
 	})
@@ -671,7 +400,7 @@ func _get_dynamic_candidates() -> Array[Dictionary]:
 	if not any_grill_sausage:
 		list.append({
 			"type": "sausage_pack",
-			"pos": Vector3(-0.34, 1.16, 0.04),
+			"pos": GRILL_POS + Vector3(0.0, 0.06, 0.0),
 			"node": null,
 			"label": "🔥 Izgara (Sosis Koy)"
 		})
@@ -692,39 +421,39 @@ func _get_dynamic_candidates() -> Array[Dictionary]:
 	# 5. Squeeze Bottles on the Counter (Left: Ketchup & Mustard | Right: Mayo & BBQ)
 	list.append({
 		"type": "sauce", "sauce_id": "ketchup",
-		"pos": Vector3(0.54, 1.20, 0.32), "node": bottle_nodes.get("ketchup"),
+		"pos": BOTTLE_POS["ketchup"] + Vector3(0.0, 0.12, 0.0), "node": bottle_nodes.get("ketchup"),
 		"label": "🔴 Ketçap Şişesi (Seçili Ekmeğe Sık)"
 	})
 	list.append({
 		"type": "sauce", "sauce_id": "mustard",
-		"pos": Vector3(0.40, 1.20, 0.34), "node": bottle_nodes.get("mustard"),
+		"pos": BOTTLE_POS["mustard"] + Vector3(0.0, 0.12, 0.0), "node": bottle_nodes.get("mustard"),
 		"label": "🟡 Hardal Şişesi (Seçili Ekmeğe Sık)"
 	})
 	list.append({
 		"type": "sauce", "sauce_id": "mayo",
-		"pos": Vector3(-0.66, 1.20, 0.24), "node": bottle_nodes.get("mayo"),
+		"pos": BOTTLE_POS["mayo"] + Vector3(0.0, 0.12, 0.0), "node": bottle_nodes.get("mayo"),
 		"label": "⚪ Mayonez Şişesi (Seçili Ekmeğe Sık)"
 	})
 	list.append({
 		"type": "sauce", "sauce_id": "bbq",
-		"pos": Vector3(-0.78, 1.20, 0.20), "node": bottle_nodes.get("bbq"),
+		"pos": BOTTLE_POS["bbq"] + Vector3(0.0, 0.12, 0.0), "node": bottle_nodes.get("bbq"),
 		"label": "🟤 BBQ Sos Şişesi (Seçili Ekmeğe Sık)"
 	})
 	# 6. Close, Tilted Pickle & Onion Prep Containers on the Left Side
 	list.append({
 		"type": "garnish", "garnish_id": "pickles",
-		"pos": Vector3(0.80, 1.15, 0.10), "node": pickle_bowl_node,
+		"pos": PICKLE_POS + Vector3(0.0, 0.06, 0.0), "node": pickle_bowl_node,
 		"label": "🥒 Dilim & Kornişon Turşu Kabı (Seçili Ekmeğe Ekle)"
 	})
 	list.append({
 		"type": "garnish", "garnish_id": "caramelized_onion",
-		"pos": Vector3(0.80, 1.15, -0.20), "node": onion_bowl_node,
+		"pos": ONION_POS + Vector3(0.0, 0.06, 0.0), "node": onion_bowl_node,
 		"label": "🧅 Karamelize & Halka Soğan Kabı (Seçili Ekmeğe Ekle)"
 	})
 	# 7. Customer Serving Plate at Front-Center (Clear View of Customer!)
 	list.append({
 		"type": "serve_plate",
-		"pos": Vector3(0.0, 1.12, 0.42), "node": serving_plate_root,
+		"pos": PLATE_POS + Vector3(0.0, 0.04, 0.0), "node": serving_plate_root,
 		"label": "🍽️ Servis Tabağı [Sol Tık / F]: Seçili Hot Dog'u Servis Et"
 	})
 	return list
@@ -758,7 +487,12 @@ func _update_hovered_object() -> void:
 			hover_tooltip["root"].visible = true
 			hover_tooltip["root"].position = (hovered_action["pos"] as Vector3) + Vector3(0.0, 0.14, 0.0)
 			var lbl: Label3D = hover_tooltip["label"]
-			lbl.text = String(hovered_action["label"])
+			var caption := String(hovered_action["label"])
+			if lbl.text != caption:
+				lbl.text = caption
+				# Fit the dark pill to the text (it used to stay at its initial width)
+				var text_w := lbl.font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, lbl.font_size).x if lbl.font else ThemeDB.fallback_font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, lbl.font_size).x
+				(hover_tooltip["quad"] as QuadMesh).size.x = text_w * lbl.pixel_size + 0.05
 			var bg_mat: StandardMaterial3D = hover_tooltip["bg_mat"]
 			bg_mat.albedo_color = Color(0.14, 0.16, 0.18, 0.88)
 
@@ -828,8 +562,7 @@ func _process(delta: float) -> void:
 		_update_hovered_object()
 		if not active_bun_selector.is_empty() and active_bun_selector["root"].visible:
 			var arrow: MeshInstance3D = active_bun_selector["arrow"]
-			arrow.position.y = 0.165 + sin(puff_time * 4.5) * 0.018
-			arrow.rotation_degrees.y += delta * 90.0
+			arrow.position.y = 0.10 + sin(anim_time * 6.0) * 0.012
 		
 	var any_sizzling := false
 	var highest_prog := 0.0
@@ -847,18 +580,7 @@ func _process(delta: float) -> void:
 				slot["chime_played"] = true
 				AudioManager.play_golden_chime()
 				
-	var show_puffs := any_sizzling or (GameManager.current_state == GameManager.GameState.MAIN_MENU)
-	puff_time += delta * 1.4
-	for i in range(puff_clouds.size()):
-		var cl := puff_clouds[i]
-		cl.visible = show_puffs
-		if show_puffs:
-			var cycle := fmod(puff_time + float(i) * 0.22, 1.0)
-			cl.position.y = 1.24 + cycle * 0.36
-			cl.position.x = -0.34 + sin(cycle * TAU + float(i)) * 0.06
-			var sc := sin(cycle * PI) * 1.05
-			cl.scale = Vector3(sc, sc, sc)
-			
+	anim_time += delta
 	if GameManager.current_state != GameManager.GameState.MAIN_MENU:
 		if steam_particles:
 			steam_particles.emitting = any_sizzling
@@ -898,9 +620,6 @@ func _refresh_slot_visuals(slot: Dictionary) -> void:
 	var b_type: String = String(slot["bun_type"])
 	slot["bun_rig"]["root"].visible = has_b
 	if has_b:
-		var c_mat := slot["bun_rig"]["crust_mat"] as StandardMaterial3D
-		if c_mat:
-			c_mat.albedo_color = Color(0.93, 0.60, 0.28) if b_type == "classic" else Color(0.84, 0.50, 0.22)
 		slot["bun_rig"]["seeds_root"].visible = (b_type == "sesame")
 	
 	var has_s: bool = has_b and float(slot["sausage_doneness"]) >= 0.0
