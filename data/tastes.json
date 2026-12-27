@@ -1,0 +1,8 @@
+{
+	"classic": {"mustard": 0.7, "ketchup": 0.8, "mayo": 0.3, "bbq": 0.2, "pickles": 0.6, "caramelized_onion": 0.4, "sesame": 0.3},
+	"light": {"mustard": 0.9, "ketchup": 0.2, "mayo": 0.1, "bbq": 0.1, "pickles": 0.9, "caramelized_onion": 0.3, "sesame": 0.7},
+	"rich": {"mustard": 0.4, "ketchup": 0.8, "mayo": 0.7, "bbq": 0.8, "pickles": 0.4, "caramelized_onion": 0.7, "sesame": 0.3},
+	"plain": {"mustard": 0.6, "ketchup": 0.4, "mayo": 0.1, "bbq": 0.1, "pickles": 0.2, "caramelized_onion": 0.1, "sesame": 0.2},
+	"everything": {"mustard": 0.9, "ketchup": 0.9, "mayo": 0.7, "bbq": 0.6, "pickles": 0.9, "caramelized_onion": 0.9, "sesame": 0.6},
+	"child": {"mustard": 0, "ketchup": 1, "mayo": 0.2, "bbq": 0, "pickles": 0.1, "caramelized_onion": 0, "sesame": 0.1}
+}

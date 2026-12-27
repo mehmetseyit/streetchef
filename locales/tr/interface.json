@@ -25,6 +25,7 @@
 	"event.cozy_rain": "🌧️ Huzurlu Yağmur (+$3 sıcak ekmek)",
 	"event.wholesale_discount": "🏷️ Toptancı Pazarı (geliştirmeler %25 indirimli)",
 	"ticket.waiting": "⏳ Müşteri bekleniyor",
+	"ticket.more": "+ {count} çeşit daha",
 	"ticket.waiting_hint": "Önden sosis ve ekmek hazırlayabilirsin.",
 	"grill.heading": "🔥 IZGARA  {count}/{capacity}",
 	"grill.empty": "Izgara boş",

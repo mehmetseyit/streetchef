@@ -32,10 +32,18 @@ static func _wave(amp: float, freq: float, phase: float, offset: float) -> Strin
 		pts.append("%.1f,%.1f" % [x, sin(x * freq + phase) * amp + offset])
 	return " ".join(pts)
 
+## Dots along the bottom of the bubble: one per hot dog the group is still waiting for.
+static func _count_badge(count: int) -> String:
+	var dots := ""
+	if count > 1:
+		for i in count:
+			dots += '<circle cx="%d" cy="186" r="9" fill="#D9503F"/>' % (128 + (i - (count - 1) / 2.0) * 28)
+	return dots
+
 ## Speech bubble showing the ordered hot dog. Drawn as SVG and rasterised natively, then cached
 ## per recipe, so a new customer no longer stalls the frame.
-static func create_customer_speech_bubble_material(sauces: Array = ["mustard"], garnishes: Array = [], bun: String = "classic") -> StandardMaterial3D:
-	var key := "%s|%s|%s" % [sauces, garnishes, bun]
+static func create_customer_speech_bubble_material(sauces: Array = ["mustard"], garnishes: Array = [], bun: String = "classic", count: int = 1) -> StandardMaterial3D:
+	var key := "%s|%s|%s|%d" % [sauces, garnishes, bun, count]
 	if _bubble_cache.has(key):
 		return _bubble_cache[key]
 	var top := ""
@@ -59,7 +67,7 @@ static func create_customer_speech_bubble_material(sauces: Array = ["mustard"], 
 <rect x="-62" y="-3" width="124" height="29" rx="14" fill="#DE8634"/>
 <rect x="-73" y="-15" width="146" height="29" rx="14.5" fill="#4A2511"/>
 <rect x="-70" y="-12" width="140" height="23" rx="11.5" fill="#C94A29"/>
-%s</g></svg>""" % top
+%s</g>%s</svg>""" % [top, _count_badge(count)]
 	var img := Image.new()
 	img.load_svg_from_string(svg, 1.0)
 	img.generate_mipmaps()

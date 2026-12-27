@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bqi6k6fa8if65"
-path="res://.godot/imported/ped_man.glb-a583ffcd98cddec40b347512aaabf0ef.scn"
+uid="uid://sq8rtl5dsa2d"
+path="res://.godot/imported/people_body.glb-b51cace85f5a2bcd6e0f607710f7d715.scn"
 
 [deps]
 
-source_file="res://assets/models/ped_man.glb"
-dest_files=["res://.godot/imported/ped_man.glb-a583ffcd98cddec40b347512aaabf0ef.scn"]
+source_file="res://assets/models/people_body.glb"
+dest_files=["res://.godot/imported/people_body.glb-b51cace85f5a2bcd6e0f607710f7d715.scn"]
 
 [params]
 

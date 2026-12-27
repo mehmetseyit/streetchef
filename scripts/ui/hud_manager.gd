@@ -28,6 +28,9 @@ const Person = preload("res://scripts/ai/person.gd")
 const SELECTED_COLOR := Color(1.0, 0.86, 0.5)
 
 var doneness_fill := StyleBoxFlat.new()
+const TICKET_LINES := 3    ## of recipes on one card
+const TICKET_LETTERS := 31 ## that surely fit on one line
+
 var ticket_cards: Array[Dictionary] = [] ## one per place at the counter: {panel, style, title, recipe}
 var _last_state: Dictionary = {}
 var _last_summary: Dictionary = {}
@@ -180,6 +183,7 @@ func _add_ticket_card(slot: int, style: StyleBoxFlat) -> void:
 	for font_size in [16, 15]:
 		var label := Label.new()
 		label.add_theme_font_size_override("font_size", font_size)
+		label.add_theme_constant_override("line_spacing", -1)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(label)
 		labels.append(label)
@@ -196,10 +200,24 @@ func _refresh_tickets() -> void:
 		var card: Dictionary = ticket_cards[ticket["slot"]]
 		card["ticket_id"] = ticket["id"]
 		card["panel"].visible = true
-		card["title"].text = "%d  %s" % [ticket["slot"] + 1, tr("person." + ticket["person"].archetype)]
-		var lines: Array[String] = []
+		card["title"].text = "%d  %s" % [ticket["slot"] + 1, tr(ticket["title"])]
+		var orders := {} # recipe text -> how many; what has been served disappears
 		for item: Dictionary in ticket["items"]:
-			lines.append("%s%s: %s" % ["✓ " if item["done"] else "", tr("bun." + item["bun"]), Loc.list("ingredient", item["sauces"] + item["garnishes"], " + ")])
+			if not item["done"]:
+				var recipe := Loc.list("ingredient", item["sauces"] + item["garnishes"], " + ")
+				if item["bun"] != "classic":
+					recipe = "%s: %s" % [tr("bun." + item["bun"]), recipe]
+				orders[recipe] = orders.get(recipe, 0) + 1
+		var lines: Array[String] = []
+		var room := TICKET_LINES if orders.keys().reduce(func(sum: int, r: String) -> int: return sum + ceili(float(r.length()) / TICKET_LETTERS), 0) <= TICKET_LINES else TICKET_LINES - 1
+		for recipe: String in orders:
+			var count := "%d× " % orders[recipe] if orders[recipe] > 1 else ("• " if orders.size() > 1 else "")
+			# Big groups: the next recipes first, the others appear as these are served
+			room -= ceili(float(recipe.length()) / TICKET_LETTERS)
+			if not lines.is_empty() and room < 0:
+				lines.append(tr("ticket.more").format({"count": orders.size() - lines.size()}))
+				break
+			lines.append(count + recipe)
 		card["recipe"].text = "\n".join(lines)
 	if GameManager.tickets.is_empty():
 		ticket_cards[0]["panel"].visible = true

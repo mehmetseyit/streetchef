@@ -1,14 +1,21 @@
 extends Node3D
-## One inhabitant of the street. Holds the body, the speech bubble and a walking path;
-## crowd.gd decides where to go and moves everybody in a single loop.
+## One inhabitant of the street: body, speech bubble, walking path and what they are eating.
+## crowd.gd decides where everybody goes and what they do.
 
 const ProceduralAssets = preload("res://scripts/world/procedural_assets.gd")
 const CharacterRig = preload("res://scripts/world/character_rig.gd")
+const Wardrobe = preload("res://scripts/world/wardrobe.gd")
+const Builder = preload("res://scripts/world/person_builder.gd")
 const SLOT_COLORS := [Color("#6FC3E8"), Color("#F5B942"), Color("#8FD46A")]
+const BITES := 7
 
 var archetype: String = ""
 var info: Dictionary = {}
+var look: Dictionary = {}
+var sex: String = ""
+var age: String = "adult"
 var rig: Node3D = null
+var party: RefCounted = null
 
 var path: PackedVector3Array = []
 var path_index: int = 0
@@ -16,23 +23,26 @@ var speed: float = 1.3
 var on_arrive: Callable
 var facing: float = 0.0       ## heading to turn to while standing
 var stuck_time: float = 0.0
-var pause: float = 0.0        ## seconds left standing before the next errand
-var errands: Array = []       ## [Vector3 place, float yaw] still to visit
 var indoors: bool = true      ## passing through a doorway, where walls are ignored
-var role: String = "stroller" ## stroller, queueing, ordering, served, leaving
-var slot: int = -1            ## place at the counter
-var ticket: Dictionary = {}
+var seat_height: float = 0.0  ## sits down on arrival when above zero
+var playing: bool = false     ## children running about while the family sits
 
+var bites_left: int = 0
+var _bite_clock: float = 0.0
 var _bubble: MeshInstance3D = null
 var _label: Label3D = null
 
-static func create(parent: Node3D, archetype_id: String, data: Dictionary) -> Node3D:
+static func create(parent: Node3D, archetype_id: String, data: Dictionary, sex_wish: String = "", uniform: Dictionary = {}) -> Node3D:
 	var p: Node3D = (load("res://scripts/ai/person.gd") as GDScript).new()
+	var dressed := Wardrobe.dress(data, sex_wish, uniform)
 	p.archetype = archetype_id
 	p.info = data
-	p.speed = randf_range(1.05, 1.45)
+	p.look = dressed["look"]
+	p.sex = dressed["sex"]
+	p.age = dressed["age"]
+	p.speed = randf_range(1.05, 1.45) * (0.8 if p.age == "senior" else 1.0)
 	parent.add_child(p)
-	p.rig = CharacterRig.create(p, data["model"])
+	p.rig = CharacterRig.create(p, p.look, false)
 	# Solid for the chef only (layer 2), so nobody blocks clicks or the crowd's own steering
 	var body := AnimatableBody3D.new()
 	body.sync_to_physics = false
@@ -41,9 +51,9 @@ static func create(parent: Node3D, archetype_id: String, data: Dictionary) -> No
 	var shape := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.2
-	capsule.height = 1.6
+	capsule.height = 1.6 * float(p.look["body"].get("height", 1.0))
 	shape.shape = capsule
-	shape.position.y = 0.8
+	shape.position.y = capsule.height * 0.5
 	body.add_child(shape)
 	p.add_child(body)
 	return p
@@ -51,6 +61,51 @@ static func create(parent: Node3D, archetype_id: String, data: Dictionary) -> No
 func is_walking() -> bool:
 	return path_index < path.size()
 
+func has_tag(tag: String) -> bool:
+	return info.get("tags", []).has(tag)
+
+# --- eating ---------------------------------------------------------------------------------
+## parts: the pieces of the hot dog as it was really made, see food_parts()
+func start_eating(parts: Array) -> void:
+	bites_left = BITES
+	_bite_clock = randf_range(0.5, 2.5)
+	rig.hold(Builder.food(parts))
+	rig.shrink_held(1.0)
+	rig.eating = true
+
+static func food_parts(build: Dictionary) -> Array:
+	var parts := ["food_paper", "food_classic"]
+	if build["bun_type"] == "sesame":
+		parts.append("food_sesame")
+	for id: String in build["sauces"] + build["garnishes"]:
+		parts.append("food_" + id)
+	return parts
+
+func is_eating() -> bool:
+	return bites_left > 0
+
+func eat(delta: float) -> void:
+	_bite_clock -= delta
+	# One bite takes 1.2 seconds: up to the mouth, a moment there, and back down
+	rig.bite = clampf(1.6 - absf(_bite_clock + 0.6) / 0.6 * 1.6, 0.0, 1.0) if _bite_clock < 0.0 else 0.0
+	if _bite_clock <= -1.2:
+		_bite_clock = randf_range(1.8, 4.2)
+		bites_left -= 1
+		rig.shrink_held(0.25 + 0.75 * bites_left / BITES)
+		if bites_left == 0:
+			stop_eating()
+
+func stop_eating() -> void:
+	bites_left = 0
+	rig.eating = false
+	rig.bite = 0.0
+	rig.hold(null)
+
+func put_phone_away() -> void:
+	if not is_eating():
+		rig.hold(null)
+
+# --- speech ---------------------------------------------------------------------------------
 func show_order(items: Array) -> void:
 	if _bubble == null:
 		_bubble = MeshInstance3D.new()
@@ -68,19 +123,20 @@ func show_order(items: Array) -> void:
 		_label.outline_size = 14
 		_label.pixel_size = 0.0026
 		add_child(_label)
-	var item: Dictionary = items.filter(func(i: Dictionary) -> bool: return not i["done"])[0]
-	_bubble.material_override = ProceduralAssets.create_customer_speech_bubble_material(item["sauces"], item["garnishes"], item["bun"])
+	var waiting := items.filter(func(i: Dictionary) -> bool: return not i["done"])
+	var item: Dictionary = waiting[0]
+	_bubble.material_override = ProceduralAssets.create_customer_speech_bubble_material(item["sauces"], item["garnishes"], item["bun"], waiting.size())
 	_bubble.visible = true
 	_label.position = Vector3(0.31, 1.81, 0.27)
-	_label.modulate = SLOT_COLORS[slot]
-	_label.text = str(slot + 1)
+	_label.modulate = SLOT_COLORS[party.slot]
+	_label.text = str(party.slot + 1)
 	_label.visible = GameManager.current_state != GameManager.GameState.MAIN_MENU
 
 func show_reaction(text: String) -> void:
 	_bubble.visible = false
 	_label.font_size = 24
 	_label.outline_size = 8
-	_label.position = Vector3(0.0, 1.88, 0.2)
+	_label.position = Vector3(0.0, rig.top() + 0.16, 0.2)
 	_label.modulate = Color.WHITE
 	_label.text = text
 
@@ -90,6 +146,21 @@ func hide_bubble() -> void:
 		_label.queue_free()
 		_bubble = null
 		_label = null
+
+## A small symbol that floats up from the head and fades.
+func emote(symbol: String) -> void:
+	var label := Label3D.new()
+	label.text = symbol
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.font_size = 40
+	label.outline_size = 0
+	label.pixel_size = 0.0038
+	label.position = Vector3(0.0, rig.top() + 0.10 - (0.30 if seat_height > 0.0 and not is_walking() else 0.0), 0.0)
+	add_child(label)
+	var tween := label.create_tween()
+	tween.tween_property(label, "position:y", label.position.y + 0.28, 1.7).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.5).set_delay(1.2)
+	tween.tween_callback(label.queue_free)
 
 func face_bubble_to(camera_position: Vector3) -> void:
 	if _bubble:

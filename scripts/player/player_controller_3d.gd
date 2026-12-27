@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const CharacterRig = preload("res://scripts/world/character_rig.gd")
+const Wardrobe = preload("res://scripts/world/wardrobe.gd")
 
 @export var speed: float = 4.5
 @export var acceleration: float = 12.0
@@ -19,9 +20,16 @@ func _ready() -> void:
 	chef_visual = Node3D.new()
 	chef_visual.name = "ChefVisual"
 	add_child(chef_visual)
-	CharacterRig.create(chef_visual, "chef").cooking = true
+	CharacterRig.create(chef_visual, _chef_look()).cooking = true
 	GameManager.state_changed.connect(_on_state_changed)
 	_on_state_changed(GameManager.current_state)
+
+func _chef_look() -> Dictionary:
+	var look: Dictionary = Wardrobe.dress({"style": "chef", "beard": "moustache", "hair": {"m": "short"}, "bodies": "average"}, "m")["look"]
+	look["body"] = {"waist": 1.08, "belly": 0.18}
+	look["parts"] = look["parts"].filter(func(part: String) -> bool: return not part.get_slice("_", 0) in ["head", "eyes", "brows", "mouth"])
+	look["parts"].append_array(["head_button", "eyes_round", "brows_thick", "mouth_smile"]) # always the same face
+	return look
 
 func _on_state_changed(new_state: GameManager.GameState) -> void:
 	if chef_visual:

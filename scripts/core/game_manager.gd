@@ -19,7 +19,7 @@ signal day_started(day_num: int, modifier: Dictionary)
 signal day_ended(summary_data: Dictionary)
 signal day_part_changed(part: int)
 signal ticket_opened(ticket: Dictionary)
-signal item_served(ticket: Dictionary, result: Dictionary) ## result: ok, paid, tip, quality, match
+signal item_served(ticket: Dictionary, result: Dictionary) ## result: ok, paid, tip, quality, match, item, build
 signal tickets_changed()
 signal upgrades_changed()
 
@@ -69,7 +69,7 @@ const MODIFIERS := [
 ]
 var current_modifier: Dictionary = MODIFIERS[0]
 
-## Open orders, oldest first: {id, slot, person, items: [{bun, sauces, garnishes, done}], tip}
+## Open orders, oldest first: {id, slot, person, title (text key), items: [{bun, sauces, garnishes, done}], tip}
 var tickets: Array[Dictionary] = []
 var _next_ticket_id: int = 1
 var is_cooking_station_active: bool = false
@@ -166,10 +166,10 @@ func end_day() -> void:
 	SaveSystem.save_game(get_current_save_dict())
 	day_ended.emit(summary)
 
-func open_ticket(person: Object, slot: int, items: Array, tip_multiplier: float) -> Dictionary:
+func open_ticket(person: Object, slot: int, items: Array, tip_multiplier: float, title: String = "") -> Dictionary:
 	for item: Dictionary in items:
 		item["done"] = false
-	var ticket := {"id": _next_ticket_id, "slot": slot, "person": person, "items": items, "tip": tip_multiplier}
+	var ticket := {"id": _next_ticket_id, "slot": slot, "person": person, "items": items, "tip": tip_multiplier, "title": title}
 	_next_ticket_id += 1
 	tickets.append(ticket)
 	ticket_opened.emit(ticket)
@@ -246,7 +246,7 @@ func deliver_sandwich(build: Dictionary) -> Dictionary:
 		tickets.erase(ticket)
 	AudioManager.play_coin_register()
 	money_changed.emit(money)
-	var result := {"ok": true, "paid": paid, "tip": maxf(0.0, paid - base_price), "quality": quality, "match": target["score"]}
+	var result := {"ok": true, "paid": paid, "tip": maxf(0.0, paid - base_price), "quality": quality, "match": target["score"], "item": target["item"], "build": build}
 	item_served.emit(ticket, result)
 	tickets_changed.emit()
 	return result

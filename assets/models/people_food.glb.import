@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dsqh4mm0vbh13"
-path="res://.godot/imported/tourist.glb-3588c02c96d64a30841ad894c0f13d69.scn"
+uid="uid://clo5obol5iqxd"
+path="res://.godot/imported/people_food.glb-8e682f9a438aec5671c621699c26bbe3.scn"
 
 [deps]
 
-source_file="res://assets/models/tourist.glb"
-dest_files=["res://.godot/imported/tourist.glb-3588c02c96d64a30841ad894c0f13d69.scn"]
+source_file="res://assets/models/people_food.glb"
+dest_files=["res://.godot/imported/people_food.glb-8e682f9a438aec5671c621699c26bbe3.scn"]
 
 [params]
 

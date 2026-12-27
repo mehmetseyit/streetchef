@@ -25,6 +25,7 @@
 	"event.cozy_rain": "🌧️ Cozy Rain (+$3 for warm buns)",
 	"event.wholesale_discount": "🏷️ Wholesale Market (25% off upgrades)",
 	"ticket.waiting": "⏳ Waiting for customers",
+	"ticket.more": "+ {count} more",
 	"ticket.waiting_hint": "Get sausages and buns ready.",
 	"grill.heading": "🔥 GRILL  {count}/{capacity}",
 	"grill.empty": "The grill is empty",

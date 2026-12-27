@@ -1,0 +1,21 @@
+{
+	"friends": {"when": [0.5, 1.6, 1.4, 1.0], "size": [2, 4], "members": {"student": 3, "neighbour": 2, "shopper": 1, "artist": 1, "office_worker": 1, "food_lover": 1}},
+	"colleagues": {"when": [0.6, 2.2, 0.3, 0.4], "size": [2, 4], "members": {"office_worker": 4, "executive": 1, "lawyer": 1}},
+	"couple": {"when": [0.4, 0.5, 1.2, 1.8], "size": [2, 2], "members": {"neighbour": 2, "student": 2, "theatregoer": 1, "tourist": 1.5, "artist": 1, "partygoer": 1}},
+	"family": {"when": [0.4, 0.6, 2.4, 0.3], "cast": ["mother|father", "child", "father|mother|child|-", "child|child|grandmother|grandfather|-"]},
+	"grandparents": {"when": [0.6, 0.4, 0.8, 0], "cast": ["grandmother|grandfather", "grandfather|grandmother", "child|-"]},
+	"work_crew": {"when": [0.7, 1.3, 0.2, 0.1], "size": [2, 4], "members": {"builder": 4, "mechanic": 1}},
+	"squad": {"when": [0.1, 0.7, 0.5, 0.3], "size": [3, 4], "members": {"soldier": 1}},
+	"patrol": {"when": [0.3, 0.5, 0.3, 0.5], "size": [2, 2], "members": {"police_officer": 1}},
+	"teens": {"when": [0.1, 0.9, 1.5, 0.2], "size": [2, 4], "members": {"goth_teen": 1, "metalhead_teen": 1, "punk_teen": 1, "emo_teen": 1, "skater_teen": 1, "gamer_teen": 1, "geek_teen": 1, "hiphop_teen": 1, "schoolkid": 2}},
+	"gym_buddies": {"when": [0.5, 1.0, 0.6, 0.3], "size": [2, 3], "members": {"bodybuilder": 2, "athlete": 1, "fitness_coach": 0.4}},
+	"running_club": {"when": [1.3, 0.1, 0.3, 0.0], "size": [2, 4], "members": {"jogger": 3, "cyclist": 1, "yogi": 1}},
+	"tour_group": {"when": [0.3, 0.6, 1.7, 0.4], "size": [3, 4], "members": {"tourist": 4, "retired_tourist": 2, "cowboy_tourist": 0.7, "photographer": 0.5}},
+	"night_shift": {"when": [0.6, 0.1, 0.1, 0.9], "size": [2, 3], "members": {"nurse": 3, "doctor": 1, "security_guard": 1, "street_cleaner": 1, "taxi_driver": 1}},
+	"hen_party": {"when": [0, 0, 0.1, 1.0], "cast": ["bride_to_be", "bridesmaid", "bridesmaid", "bridesmaid|-"]},
+	"stag_party": {"when": [0, 0, 0.1, 0.7], "cast": ["groom_to_be", "partygoer:m", "partygoer:m", "partygoer:m|-"]},
+	"party_people": {"when": [0, 0, 0.1, 2.2], "size": [2, 4], "members": {"partygoer": 4, "fashion_star": 0.5, "concertgoer": 1}},
+	"football_fans": {"when": [0, 0.1, 0.4, 1.1], "size": [2, 4], "members": {"football_fan": 1}, "uniform": ["top", "hat"]},
+	"band": {"when": [0, 0.1, 0.4, 1.0], "size": [2, 4], "members": {"musician": 1}},
+	"creators": {"when": [0, 0.3, 0.7, 0.6], "size": [2, 3], "members": {"travel_vlogger": 1, "fashion_star": 1, "big_eater": 1, "prankster": 1, "new_influencer": 1, "food_critic": 0.6, "asmr_host": 0.6}}
+}

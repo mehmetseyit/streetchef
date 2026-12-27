@@ -104,16 +104,33 @@ func check_fit(loc: Node) -> void:
 		gm.change_state(gm.GameState.GAMEPLAY_COOKING)
 		gm.tickets.clear()
 		var longest := ""
-		for id: String in (load("res://scripts/core/game_data.gd")).table("people"):
-			if tr("person." + id).length() > tr("person." + longest).length() or longest.is_empty():
-				longest = id
-		busy.archetype = longest
-		for slot in 3:
-			gm.open_ticket(busy, slot, [{"bun": "sesame", "sauces": ["mustard", "ketchup", "mayo", "bbq"], "garnishes": ["pickles", "caramelized_onion"]}], 1.0)
-		await process_frame
-		await process_frame
-		if hud.ticket_list.get_global_rect().end.y > 420.0 or hud.ticket_list.size.x > 281.0:
-			too_big.append("Tickets %s" % hud.ticket_list.get_global_rect())
+		for key: String in loc.texts(code):
+			if key.get_slice(".", 0) in ["person", "group"] and tr(key).length() > tr(longest).length():
+				longest = key
+		for wishes: Array in [
+			[
+				{"bun": "sesame", "sauces": ["mustard", "ketchup", "mayo", "bbq"], "garnishes": ["pickles", "caramelized_onion"], "done": false},
+				{"bun": "classic", "sauces": ["mustard", "ketchup"], "garnishes": ["caramelized_onion"], "done": false},
+				{"bun": "sesame", "sauces": ["ketchup"], "garnishes": ["pickles"], "done": false},
+				{"bun": "classic", "sauces": ["ketchup", "mayo"], "garnishes": ["pickles"], "done": false}],
+			[
+				{"bun": "sesame", "sauces": ["mustard", "ketchup"], "garnishes": [], "done": false},
+				{"bun": "sesame", "sauces": ["mustard", "ketchup", "mayo"], "garnishes": [], "done": false},
+				{"bun": "classic", "sauces": ["mustard"], "garnishes": [], "done": false},
+				{"bun": "classic", "sauces": ["ketchup"], "garnishes": [], "done": false}],
+			[
+				{"bun": "classic", "sauces": ["mustard"], "garnishes": [], "done": false},
+				{"bun": "classic", "sauces": ["ketchup"], "garnishes": [], "done": false},
+				{"bun": "classic", "sauces": ["mayo"], "garnishes": [], "done": false}]]:
+			gm.tickets.clear()
+			for slot in 3:
+				gm.open_ticket(busy, slot, wishes, 1.0, longest)
+			await process_frame
+			await process_frame
+			hud.ticket_list.reset_size()
+			await process_frame
+			if hud.ticket_list.get_global_rect().end.y > 430.0 or hud.ticket_list.size.x > 281.0:
+				too_big.append("Tickets %s" % hud.ticket_list.get_global_rect())
 		for key: String in loc.texts(code):
 			if key.begins_with("feedback.") or key.begins_with("hover."):
 				var label: Label = hud.feedback_label if key.begins_with("feedback.") else hud.hover_label
