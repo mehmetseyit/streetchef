@@ -28,6 +28,9 @@ func _chef_look() -> Dictionary:
 	var look: Dictionary = Wardrobe.dress({"style": "chef", "beard": "moustache", "hair": {"m": "short"}, "bodies": "average"}, "m")["look"]
 	# Always the same face: broad, friendly, a proud nose
 	look["shape"] = {"male": 1.0, "m_soft": 0.4, "m_belly": 0.45, "nose_long": 0.3, "nose_hump": 0.4, "jaw_wide": 0.3, "face_fat": 0.25, "eyes_big": 0.3, "cheekbones": 0.2}
+	look["parts"] = Array(look["parts"]).map(func(part: String) -> String: return "hair_short_hat" if part.begins_with("hair_") else part)
+	look["colors"]["skin"] = "#DDA683"
+	look["colors"]["hair"] = "#2E2019"
 	look["height"] = 1.0
 	look["eye_color"] = "#5A3820"
 	look["face"] = {"lips": 0.05, "liner": 0.1, "blush": 0.4, "brows": 1.0, "stubble": 0.3, "age": 0.35}

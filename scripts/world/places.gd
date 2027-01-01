@@ -27,6 +27,8 @@ const CLOSED := [Rect2(-13.0, -8.4, 5.5, 12.7), Rect2(-3.2, -13.4, 12.8, 10.9), 
 const CIRCLES := [Vector3(-3.7, 0, 14.3), Vector3(3.4, 0, 12.1), Vector3(5.2, 0, 0.6), Vector3(10.2, 0, 15.6)]
 const BENCHES := [[Vector3(-6.75, 0, 11.0), 90.0], [Vector3(-6.75, 0, 12.75), 90.0], [Vector3(7.85, 0, 12.6), -90.0], [Vector3(0.60, 0, 14.3), 180.0], [Vector3(-6.95, 0, -7.2), 90.0]]
 const BISTROS := [[Vector3(7.55, 0, -0.60), 90.0], [Vector3(7.55, 0, 6.25), 90.0], [Vector3(7.55, 0, 8.35), 90.0], [Vector3(-6.55, 0, 7.1), 90.0], [Vector3(-2.9, 0, 16.4), 0.0], [Vector3(2.2, 0, 16.4), 0.0], [Vector3(-6.60, 0, -11.35), 0.0]]
+## Where people stop to watch the chef, and how many side by side: out of the way of those who come and go.
+const WATCH := [[Vector3(1.72, 0, 4.7), 1], [Vector3(-1.72, 0, 4.7), 1], [Vector3(-2.2, 0, 6.8), 3], [Vector3(4.9, 0, 2.5), 2], [Vector3(-4.9, 0, 4.6), 2]]
 const FOUNTAIN := Vector3(0.60, 0, 8.7)
 
 ## Every place a party can settle: {kind, center, seats, busy}. Seats: [position, heading, seat height].
@@ -51,6 +53,9 @@ static func spots() -> Array:
 		all.append({"kind": "bistro", "center": set_[0], "seats": seats, "room": 2, "busy": false})
 	for sight: Array in SIGHTS:
 		all.append({"kind": "sight", "center": sight[0], "yaw": sight[1], "seats": [], "room": 3, "busy": false})
+	for place: Array in WATCH:
+		var at: Vector3 = place[0]
+		all.append({"kind": "watch", "center": at, "yaw": atan2(-at.x, -1.2 - at.z), "seats": [], "room": place[1], "busy": false})
 	for k in 4: # on the rim of the fountain
 		var middle := TAU * k / 4.0 + 0.3
 		var seats := []

@@ -1,6 +1,7 @@
 """Turns motion capture into short loops for our people. Plain Python with numpy:
 
   PEOPLE_CACHE=... python3 -I motions.py FOLDER_WITH_100STYLE FOLDER_WITH_CMU
+  PEOPLE_CACHE=... python3 -I motions.py acts FOLDER_WITH_CMU      (only the single actions in ACTS, added to the rest)
 
 Writes art/source/motions.json + .bin, which tools/pack_people.gd puts into the game. Sources and licences: art/source/CREDITS.md."""
 import os; os.environ["OPENBLAS_NUM_THREADS"] = "1"
@@ -104,26 +105,43 @@ def stand(path, names, a, b, long, fps=15, loop=True, still=True):
     if loop: Q, hip = close(Q, hip)
     return Q, hip, (len(Q) - 1) / c.fps, 0.0, float(np.abs(hip[:, [0, 2]]).max())
 
+# Single actions: recording, first and last second, and the second of the throw or kick itself (None: no such moment)
+ACTS = {"throw": ("111_33", 5.65, 7.9, 6.70), "kick": ("74_05", .75, 2.6, 1.42), "duck": ("77_09", 1.25, 3.4, None), "bow": ("113_02", .5, 3.9, None), "upset": ("79_74", 1.9, 6.4, None),
+        "get_up": ("140_08", 2.5, 7.1, None), "drum": ("80_13", 1.0, 7.6, None), "chicken": ("143_34", .6, 6.2, None)}
+LOOPS = ("drum", "chicken", "upset")
+def act(path, a, b, moment, loop):
+    c = Clip(path, NCMU, 30); s, e = int(a * c.fps), min(int(b * c.fps), c.n - 2); Q, hip = c.cut(s, e + 1, np.median(c.face[s:e]))
+    hip[:, [0, 2]] -= hip[int((moment - a) * c.fps) if moment else 0, [0, 2]]
+    if loop: Q, hip = close(Q, hip)
+    return Q, hip, (len(Q) - 1) / c.fps, 0.0, (moment - a) if moment else 0.0
+
 if __name__ == "__main__":
-    style, cmu = sys.argv[1:3]; K = pickle.load(open(os.path.join(os.environ["PEOPLE_CACHE"], "cage.pkl"), "rb")); J = {k: K["base"][i][[0, 2, 1]] * [1, 1, -1] for k, i in K["joints"].items()}
-    cuts = {r["STYLE_NAME"]: r for r in csv.DictReader(open(os.path.join(style, "Frame_Cuts.csv")))}; jobs = []
-    for f in sorted(os.listdir(style)):
+    style, cmu = sys.argv[1:3]; only_acts = style == "acts"; K = pickle.load(open(os.path.join(os.environ["PEOPLE_CACHE"], "cage.pkl"), "rb")); J = {k: K["base"][i][[0, 2, 1]] * [1, 1, -1] for k, i in K["joints"].items()}
+    cuts = {} if only_acts else {r["STYLE_NAME"]: r for r in csv.DictReader(open(os.path.join(style, "Frame_Cuts.csv")))}; jobs = []
+    for f in [] if only_acts else sorted(os.listdir(style)):
         m = re.fullmatch(r"([A-Za-z]+)_(FW|ID)\.bvh", f)
         if m: r = cuts[m[1]]; jobs.append((("walk_" if m[2] == "FW" else "idle_") + re.sub(r"(?<!^)(?=[A-Z])", "_", m[1]).lower(), os.path.join(style, f), "walk" if m[2] == "FW" else "idle", int(r[m[2] + "_START"]), int(r[m[2] + "_STOP"])))
     CMU = {"talk_a": ("18_08", 14, 1), "talk_b": ("19_08", 14, 1), "argue_a": ("18_10", 7, 1), "argue_b": ("19_10", 7, 1), "argue_c": ("80_48", 10, 1), "teach": ("80_14", 12, 1), "laugh_a": ("13_14", 7, 1), "laugh_b": ("13_16", 7, 1), "laugh_c": ("14_18", 7, 1), "laugh_d": ("80_44", 7, 1), "wait_a": ("40_10", 11, 1), "wait_b": ("40_11", 11, 1), "wait_c": ("141_20", 12, 1), "wave_a": ("141_16", 5, 0), "wave_b": ("143_25", 5, 0), "shrug": ("141_21", 4, 0),
            "eat_a": ("79_15", 10, 1), "eat_b": ("80_24", 10, 1), "happy_a": ("80_43", 6, 1), "happy_b": ("79_69", 6, 1), "film": ("79_78", 9, 1), "flex": ("79_94", 8, 1), "dance_twist": ("141_12", 8, 1), "dance_macarena": ("143_35", 12, 1), "dance_charleston": ("93_03", 7, 1), "phone_a": ("79_80", 10, 1), "stretch": ("141_13", 7, 0), "sad": ("79_71", 8, 1)}
-    jobs += [(n, os.path.join(cmu, f + ".bvh"), "loop" if l else "once", 0, s) for n, (f, s, l) in CMU.items()]
+    if not only_acts: jobs += [(n, os.path.join(cmu, f + ".bvh"), "loop" if l else "once", 0, s) for n, (f, s, l) in CMU.items()]
+    jobs += [(n, os.path.join(cmu, ACTS[n][0] + ".bvh"), "act", ACTS[n][1], ACTS[n][2]) for n in ACTS]
     from multiprocessing import get_context
     def run(j):
         n, p, kind, a, b = j
-        try: return n, kind, (walk(p, N100, a, b) if kind == "walk" else stand(p, N100, a, b, 10) if kind == "idle" else stand(p, NCMU, 0, 0, b, 15, kind == "loop"))
+        try: return n, kind, act(p, a, b, ACTS[n][3], n in LOOPS) if kind == "act" else (walk(p, N100, a, b) if kind == "walk" else stand(p, N100, a, b, 10) if kind == "idle" else stand(p, NCMU, 0, 0, b, 15, kind == "loop"))
         except Exception as e: return n, kind, repr(e)
     index, blob = {}, bytearray()
+    if only_acts: # the others stay as they are; whatever was here of these actions is replaced
+        old = json.load(open(OUT + ".json")); data = open(OUT + ".bin", "rb").read(); old.pop("_bones")
+        for n in old:
+            if n in ACTS: continue
+            index[n] = dict(old[n])
+            for k in ("turns", "hips"): at, size = old[n][k][1:]; index[n][k] = ["f", len(blob), size]; blob.extend(data[at:at + size * 4])
     with get_context("fork").Pool(6) as pool:
         for n, kind, r in pool.imap(run, jobs):
             if r is None or isinstance(r, str): print("[motions] FAILED", n, r); continue
             Q, hip, T, speed, note = r
             for b, d in STRAIGHTEN.get(n, ()): straighten(Q, b, d)
             def put(a): a = np.ascontiguousarray(a, np.float32); e = ["f", len(blob), int(a.size)]; blob.extend(a.tobytes()); return e
-            index[n] = {"turns": put(Q), "hips": put(hip), "frames": len(Q), "length": T, "speed": speed, "loop": kind != "once"}; print("[motions] %-22s %5.2fs speed %.2f  hips %.2f..%.2f  sway %.2f  note %.3f" % (n, T, speed, hip[:, 1].min(), hip[:, 1].max(), np.abs(hip[:, [0, 2]]).max(), note))
+            index[n] = {"turns": put(Q), "hips": put(hip), "frames": len(Q), "length": T, "speed": speed, "loop": n in LOOPS if kind == "act" else kind != "once", **({"moment": note} if kind == "act" else {})}; print("[motions] %-22s %5.2fs speed %.2f  hips %.2f..%.2f  sway %.2f  note %.3f" % (n, T, speed, hip[:, 1].min(), hip[:, 1].max(), np.abs(hip[:, [0, 2]]).max(), note))
     index["_bones"] = {"names": BONES}; open(OUT + ".bin", "wb").write(blob); json.dump(index, open(OUT + ".json", "w")); print("[motions] %d clips, %.1f MB" % (len(index) - 1, len(blob) / 1e6))

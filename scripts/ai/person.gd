@@ -6,6 +6,7 @@ const ProceduralAssets = preload("res://scripts/world/procedural_assets.gd")
 const CharacterRig = preload("res://scripts/world/character_rig.gd")
 const Wardrobe = preload("res://scripts/world/wardrobe.gd")
 const Builder = preload("res://scripts/world/person_builder.gd")
+const GameData = preload("res://scripts/core/game_data.gd")
 const SLOT_COLORS := [Color("#6FC3E8"), Color("#F5B942"), Color("#8FD46A")]
 const BITES := 7
 
@@ -41,19 +42,32 @@ var going_home: bool = false  ## on the way in through a door
 var seat_height: float = 0.0  ## sits down on arrival when above zero
 var playing: bool = false     ## children running about while the family sits
 
+# Who they are to the chef, see talk.gd
+var character: String = "warm" ## warm, joker, tough, shy or touchy: what they like to hear
+var need: String = ""         ## hurry, company, or nothing special
+var mood: float = 0.6         ## 0 = fed up, 1 = delighted
+var role: String = ""         ## "troll", "fan" or nobody special
+var guest: Dictionary = {}    ## their page in the guest book
+var came_with: Array = []     ## what happened on their last visit
+var faded: bool = false       ## hidden while they stand in the way of a shot
+
 var bites_left: int = 0
 var _bite_clock: float = 0.0
 var _bubble: MeshInstance3D = null
 var _label: Label3D = null
 
-static func create(parent: Node3D, archetype_id: String, data: Dictionary, sex_wish: String = "", uniform: Dictionary = {}) -> Node3D:
+static func create(parent: Node3D, archetype_id: String, data: Dictionary, sex_wish: String = "", uniform: Dictionary = {}, known: Dictionary = {}) -> Node3D:
 	var p: Node3D = (load("res://scripts/ai/person.gd") as GDScript).new()
-	var dressed := Wardrobe.dress(data, sex_wish, uniform)
+	var dressed := Wardrobe.dress(data, sex_wish, uniform) if known.is_empty() else known # a guest keeps their looks
+	p.guest = known
 	p.archetype = archetype_id
 	p.info = data
 	p.look = dressed["look"]
 	p.sex = dressed["sex"]
 	p.age = dressed["age"]
+	p.character = known.get("character", GameData.weighted({"warm": 3, "joker": 2.5, "tough": 1.5, "shy": 1.5, "touchy": 1}))
+	p.need = GameData.weighted({"": 5, "hurry": 2, "company": 2})
+	p.mood = randf_range(0.5, 0.7)
 	# Everyone walks at the pace that suits their way of walking
 	p.speed = clampf(CharacterRig.natural_speed(p.look["moves"]["walk"]) * randf_range(1.05, 1.35), 0.62, 1.75)
 	p.radius = p.look["radius"]
@@ -95,6 +109,9 @@ func arrive() -> void:
 
 func retry(what: Callable) -> void:
 	what.call()
+
+func is_minor() -> bool:
+	return age in ["teen", "child"]
 
 func has_tag(tag: String) -> bool:
 	return info.get("tags", []).has(tag)
@@ -172,6 +189,16 @@ func show_reaction(text: String) -> void:
 	_label.modulate = Color.WHITE
 	_label.text = text
 
+## Keeps the order out of the way while they speak.
+func quiet_bubble(quiet: bool) -> void:
+	if _bubble and party.state == "order" and _bubble.visible == quiet:
+		_bubble.visible = not quiet
+		_label.visible = not quiet
+
+## A few words that float up, like emote() but longer to read.
+func bark(text: String, color: Color = Color.WHITE) -> void:
+	emote(text, 26, color)
+
 func hide_bubble() -> void:
 	if _bubble:
 		_bubble.queue_free()
@@ -180,12 +207,13 @@ func hide_bubble() -> void:
 		_label = null
 
 ## A small symbol that floats up from the head and fades.
-func emote(symbol: String) -> void:
+func emote(symbol: String, font_size: int = 40, color: Color = Color.WHITE) -> void:
 	var label := Label3D.new()
 	label.text = symbol
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 40
-	label.outline_size = 0
+	label.font_size = font_size
+	label.outline_size = 0 if font_size == 40 else 9
+	label.modulate = color
 	label.pixel_size = 0.0038
 	label.position = Vector3(0.0, rig.top() + 0.10 - (0.30 if seat_height > 0.0 and not is_walking() else 0.0), 0.0)
 	add_child(label)

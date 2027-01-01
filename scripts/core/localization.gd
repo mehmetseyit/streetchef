@@ -50,3 +50,16 @@ func list(prefix: String, ids: Array, separator: String) -> String:
 	for id in ids:
 		names.append(tr("%s.%s" % [prefix, id]))
 	return separator.join(names)
+
+## One of the numbered lines prefix.1, prefix.2, ... never the same one twice running.
+func line(prefix: String) -> String:
+	var count := 1
+	while texts(FALLBACK).has("%s.%d" % [prefix, count + 1]):
+		count += 1
+	var number := randi() % count + 1
+	if count > 1 and number == _last_lines.get(prefix, 0):
+		number = number % count + 1
+	_last_lines[prefix] = number
+	return tr("%s.%d" % [prefix, number])
+
+var _last_lines: Dictionary = {}

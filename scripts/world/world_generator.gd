@@ -6,6 +6,7 @@ extends Node3D
 const ModelLibrary = preload("res://scripts/world/model_library.gd")
 const Crowd = preload("res://scripts/ai/crowd.gd")
 const DayCycle = preload("res://scripts/world/day_cycle.gd")
+const Show = preload("res://scripts/world/show.gd")
 const StreetEvent = preload("res://scripts/world/street_event.gd")
 
 const CHEF_SPOT := Vector3(-0.12, 0.0, -1.32)
@@ -38,6 +39,11 @@ func _ready() -> void:
 	street_event.name = "StreetEvent"
 	add_child(street_event)
 	street_event.setup(day_cycle, get_node("Town"))
+	var show := Show.new()
+	show.name = "Show"
+	add_child(show)
+	if has_node("Player") and has_node("CookingStation"):
+		show.setup(crowd, get_node("CookingStation"), get_node("Player"))
 	GameManager.upgrades_changed.connect(_on_upgrades_changed)
 	GameManager.state_changed.connect(_on_game_state_changed)
 	_on_upgrades_changed()

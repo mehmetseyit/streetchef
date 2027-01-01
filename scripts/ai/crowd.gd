@@ -7,6 +7,7 @@ const Party = preload("res://scripts/ai/party.gd")
 const Ground = preload("res://scripts/ai/ground.gd")
 const Steering = preload("res://scripts/ai/steering.gd")
 const Social = preload("res://scripts/ai/social.gd")
+const Talk = preload("res://scripts/ai/talk.gd")
 const Places = preload("res://scripts/world/places.gd")
 const Builder = preload("res://scripts/world/person_builder.gd")
 const GameData = preload("res://scripts/core/game_data.gd")
@@ -25,6 +26,10 @@ const COBBLES := Rect2(-4.8, 3.4, 10.8, 9.0)
 const TABLE_ROOM := 1.2                     ## passers-by keep this far from the middle of a table
 const DOOR_SECONDS := 0.9                   ## between two people using the same door
 const SHELTER := 1.0                         ## umbrellas are closed this close to a shop front
+const RETURNS := 0.35                        ## chance that the next customer is somebody the chef knows
+const TROLLS := {"prankster": 2, "partygoer": 1.5, "football_fan": 1, "executive": 1, "motorcyclist": 1, "student": 1, "food_critic": 0.7}
+const TROLL_SECONDS := [80.0, 150.0]
+const WATCHERS := [0, 1, 2, 2]              ## who watch the chef on an ordinary day; a good streak brings more
 const TOGETHER_UNTIL := 2.4                 ## metres before the goal where friends part to their own places
 
 var people: Array = []
@@ -35,12 +40,18 @@ var spots: Array = Places.spots()
 var social: RefCounted = Social.new(self)
 var ground: RefCounted = Ground.new()
 var steering: RefCounted = Steering.new(self)
+var talk: Node = Talk.new()
+var troll_clock: float = 60.0
+var watch_clock: float = 6.0
 var clock: float = 0.0
 var door_free_at: Dictionary = {}
 var next_arrival: float = 0.0
 var shelters: Array = Places.DOORS.map(func(d: Dictionary) -> Vector3: return d["outside"]) + Places.SIGHTS.map(func(s: Array) -> Vector3: return s[0])
 
 func _ready() -> void:
+	talk.name = "Talk"
+	talk.crowd = self
+	add_child(talk)
 	GameManager.item_served.connect(_on_item_served)
 	GameManager.state_changed.connect(_on_state_changed)
 	GameManager.day_started.connect(func(_day: int, _modifier: Dictionary) -> void: restart())
@@ -73,18 +84,17 @@ func build_navigation(world: Node3D) -> void:
 ## How many can stand side by side at each window, and where.
 func _measure_sights() -> void:
 	for spot in spots:
-		if spot["kind"] == "sight":
+		if spot["kind"] in ["sight", "watch"]:
 			var yaw: float = spot["yaw"]
 			var along := Vector3(cos(yaw), 0, -sin(yaw))
 			spot["center"] = on_street(spot["center"])
 			spot["offsets"] = [0.0]
 			for offset: float in [0.7, -0.7]:
-				if ground.sees(spot["center"], spot["center"] + along * offset):
+				if spot["offsets"].size() < spot["room"] and ground.sees(spot["center"], spot["center"] + along * offset):
 					spot["offsets"].append(offset)
 			spot["room"] = spot["offsets"].size()
 
-## Clears the street and fills it for the current part of the day.
-func restart() -> void:
+func clear() -> void:
 	for p in people:
 		p.queue_free()
 	people.clear()
@@ -93,8 +103,15 @@ func restart() -> void:
 	counter = [null, null, null]
 	for spot in spots:
 		spot["busy"] = false
-	next_arrival = 25.0 if GameManager.total_customers_served == 0 else 5.0 # a new player meets one customer first
 	door_free_at.clear()
+	talk.reset()
+
+## Clears the street and fills it for the current part of the day.
+func restart() -> void:
+	clear()
+	next_arrival = 25.0 if GameManager.total_customers_served == 0 else 5.0 # a new player meets one customer first
+	troll_clock = randf_range(TROLL_SECONDS[0], TROLL_SECONDS[1])
+	watch_clock = 6.0
 	while people.size() < _strollers_wanted():
 		var party := _new_party()
 		var start := _free_place(Vector3(0.5, 0, 8.0), 9.0)
@@ -154,7 +171,8 @@ func _pick_door() -> Dictionary:
 	return Places.DOORS[int(GameData.weighted(weights))]
 
 ## A person or a group stepping out of one of the doors. id: a person type, a group type or "" for anyone.
-func _new_party(id: String = "") -> RefCounted:
+## guest: somebody from the guest book instead.
+func _new_party(id: String = "", guest: Dictionary = {}) -> RefCounted:
 	var party := Party.new()
 	var groups := GameData.table("groups")
 	var cast: Array[String] = []
@@ -182,7 +200,7 @@ func _new_party(id: String = "") -> RefCounted:
 	var door := _pick_door()
 	for who in cast:
 		var type := who.get_slice(":", 0)
-		var p := Person.create(self, type, GameData.table("people")[type], who.get_slice(":", 1) if who.contains(":") else "", uniform)
+		var p := Person.create(self, type, GameData.table("people")[type], who.get_slice(":", 1) if who.contains(":") else "", uniform, guest)
 		p.party = party
 		p.position = _door_point(door, "inside", 1.0)
 		p.path = [_door_point(door, "outside", 1.0)]
@@ -216,7 +234,26 @@ func _new_strollers() -> RefCounted:
 	return party
 
 func add_customer(id: String = "") -> void:
-	var party := _new_party(id)
+	var known := {}
+	var troll := false
+	if id.is_empty() and GameManager.is_day_active:
+		if troll_clock <= 0.0 and not people.any(func(p: Node3D) -> bool: return p.role == "troll"):
+			troll = true
+			id = GameData.weighted(TROLLS)
+			troll_clock = randf_range(TROLL_SECONDS[0], TROLL_SECONDS[1])
+		elif randf() < RETURNS:
+			known = GameManager.guests.someone(GameManager.day_part, GameData.table("people"), people.map(func(p: Node3D) -> int: return p.guest.get("id", 0)))
+			id = known.get("archetype", "")
+	var party := _new_party(id, known)
+	if troll:
+		party.leader().role = "troll"
+	if not known.is_empty():
+		party.leader().came_with = known["marks"]
+		known["marks"] = []
+		GameManager.guests.comes_back(known)
+	_join_queue(party)
+
+func _join_queue(party: RefCounted) -> void:
 	party.state = "queue"
 	queue.append(party)
 	if party.size() > party.companions().size() + 1:
@@ -473,6 +510,8 @@ func _place_order(party: RefCounted) -> void:
 	var title := "person." + String(p.archetype) if party.size() == 1 else "group." + String(party.kind)
 	party.ticket = GameManager.open_ticket(p, party.slot, items, float(p.info["tip"]), title)
 	p.show_order(items)
+	party.ticket["mood"] = p.mood
+	talk.ordered(party)
 
 func _on_item_served(ticket: Dictionary, result: Dictionary) -> void:
 	var p = ticket["person"]
@@ -490,7 +529,10 @@ func _on_item_served(ticket: Dictionary, result: Dictionary) -> void:
 		return
 	party.state = "served"
 	party.timer = 2.2
-	p.show_reaction(tr("reaction." + result["quality"]).format({"tip": "%.2f" % result["tip"]}))
+	party.chatting = false
+	p.rig.talking = false
+	p.show_reaction(tr("reaction.treat") if result["treat"] else tr("reaction." + result["quality"]).format({"tip": "%.2f" % result["tip"]}))
+	talk.served(party, result)
 	social.thank(party, result["quality"])
 
 ## Hands a member their food, once.
@@ -514,11 +556,90 @@ func _after_served(party: RefCounted) -> void:
 		_leave(party)
 	get_tree().create_timer(1.3, false).timeout.connect(_advance_queue) # let them step aside first
 
+# --- an audience ----------------------------------------------------------------------------
+func watching() -> Array:
+	return people.filter(func(p: Node3D) -> bool: return p.party.state == "watch" and not p.is_walking())
+
+func _gather_watchers() -> void:
+	var streak: int = GameManager.temper.streak
+	var wanted: int = WATCHERS[GameManager.day_part] + (0 if streak < 3 else 3 if streak < 6 else 6 if streak < 10 else 9)
+	if GameManager.temper.mood < -0.25 or people.filter(func(p: Node3D) -> bool: return p.party.state == "watch").size() >= wanted:
+		return
+	if GameManager.day_part > 0 and randf() < 0.5 and people.size() < STROLLERS[GameManager.day_part] + 12:
+		var fans := _new_party("fans")
+		for p in fans.members:
+			p.role = "fan"
+		if not _go_watch(fans):
+			_next_errand(fans)
+		return
+	for party in parties: # otherwise passers-by stop to look
+		if party.state == "stroll" and party.size() <= 3 and party.everyone_arrived() and party.leader().position.distance_to(Vector3(0, 0, 4)) < 8.0 and _go_watch(party):
+			return
+
+func _go_watch(party: RefCounted) -> bool:
+	if not _take_spot(party, ["watch"]):
+		return false
+	party.state = "watch"
+	party.timer = randf_range(25.0, 55.0)
+	var yaw: float = party.spot["yaw"]
+	var places := []
+	for i in party.size():
+		places.append([on_street(party.spot["center"] + Vector3(cos(yaw), 0, -sin(yaw)) * party.spot["offsets"][i]), _face.bind(party.members[i], yaw), 0.3])
+	_travel(party, party.members, places)
+	return true
+
+func _stop_watching(party: RefCounted) -> void:
+	_free_spot(party)
+	if party.kind == "fans" and randf() < 0.7 and queue.size() < QUEUE_LIMIT[GameManager.day_part]:
+		_join_queue(party)
+		if party.size() > party.companions().size() + 1:
+			_send_to_spot(party, party.members.slice(1 + party.companions().size()))
+		_advance_queue()
+	else:
+		party.errands = [1]
+		_next_errand(party)
+
+# --- when the chef loses his temper ---------------------------------------------------------
+## The customer is out of the queue and out of everybody's hands until send_off().
+func take_out(party: RefCounted) -> void:
+	GameManager.cancel_ticket(party.ticket)
+	party.leader().hide_bubble()
+	party.leader().role = ""
+	party.state = "show"
+	party.chatting = true
+
+## Somewhere free on the square, a good flight away.
+func landing_place(from: Vector3) -> Vector3:
+	var best := on_street(from + Vector3(-1.5, 0, 6.0))
+	var best_room := -1.0
+	for i in 16:
+		var at := on_street(from + Vector3(randf_range(-4.0, 4.0), 0, randf_range(5.0, 8.5)))
+		if at.distance_to(Places.FOUNTAIN) < 2.3 or not ground.is_open(at):
+			continue
+		var room := 3.0
+		for p in people:
+			room = minf(room, at.distance_to(p.position))
+		if room > best_room:
+			best_room = room
+			best = at
+	return best
+
+func send_off(party: RefCounted) -> void:
+	party.chatting = false
+	counter[party.slot] = null
+	_leave(party)
+	get_tree().create_timer(1.3, false).timeout.connect(_advance_queue)
+
 # --- one step of everybody's day --------------------------------------------------------------
 func _process(delta: float) -> void:
 	delta = minf(delta, 0.1)
 	clock += delta
-	if GameManager.is_day_active:
+	if GameManager.is_day_active and not GameManager.show_running:
+		troll_clock -= delta
+		watch_clock -= delta
+		if watch_clock <= 0.0:
+			watch_clock = 3.0
+			_gather_watchers()
 		next_arrival -= delta
 		if next_arrival <= 0.0:
 			next_arrival = ARRIVAL_SECONDS[GameManager.day_part] * randf_range(0.6, 1.4) / float(GameManager.current_modifier.get("crowd", 1.0))
@@ -526,7 +647,7 @@ func _process(delta: float) -> void:
 				add_customer()
 	var strolling := 0
 	for party in parties.duplicate():
-		if party.state == "stroll":
+		if party.state in ["stroll", "watch"]:
 			strolling += party.size()
 		if not party.travellers.is_empty():
 			_part(party)
@@ -539,7 +660,7 @@ func _process(delta: float) -> void:
 	steering.update(delta, chef)
 	for p in people:
 		if p.waiting <= 0.0:
-			p.visible = true
+			p.visible = not p.faded
 		if p.is_eating() and p.rig.is_ready():
 			p.eat(delta)
 		p.face_bubble_to(camera_position)
@@ -554,6 +675,11 @@ func _update_party(party: RefCounted, delta: float) -> void:
 				party.timer -= delta
 				if party.timer <= 0.0:
 					_next_errand(party)
+		"watch":
+			if party.everyone_arrived():
+				party.timer -= delta
+				if party.timer <= 0.0:
+					_stop_watching(party)
 		"served":
 			party.timer -= delta
 			if party.timer <= 0.0:

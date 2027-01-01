@@ -5,9 +5,15 @@ var ui_player: AudioStreamPlayer
 var sizzle_player: AudioStreamPlayer
 var bgm_player: AudioStreamPlayer
 const SAMPLE_RATE: int = 22050
+const SoundMaker = preload("res://scripts/core/sound_maker.gd")
+
+var maker: RefCounted = SoundMaker.new()
+var _making: int = -1
+var _voices: Dictionary = {} ## sound name -> AudioStreamPlayer
 
 func _ready() -> void:
 	_setup_audio_buses()
+	_making = WorkerThreadPool.add_task(maker.make_all)
 	
 	sfx_player = AudioStreamPlayer.new()
 	sfx_player.bus = &"SFX"
@@ -33,10 +39,33 @@ func _ready() -> void:
 	bgm_player.play()
 
 func _exit_tree() -> void:
-	for p in [bgm_player, sizzle_player, sfx_player, ui_player]:
+	_wait_for_maker()
+	for p in [bgm_player, sizzle_player, sfx_player, ui_player] + _voices.values():
 		if p:
 			p.stop()
 			p.stream = null
+
+func _wait_for_maker() -> void:
+	if _making != -1:
+		WorkerThreadPool.wait_for_task_completion(_making)
+		_making = -1
+
+## One of the sounds of sound_maker.gd. Different sounds never cut each other short.
+func play(id: String, pitch: float = 1.0) -> void:
+	_wait_for_maker()
+	if not _voices.has(id):
+		var player := AudioStreamPlayer.new()
+		player.bus = &"SFX"
+		player.volume_db = -7.0
+		player.stream = maker.sounds[id]
+		add_child(player)
+		_voices[id] = player
+	_voices[id].pitch_scale = pitch
+	_voices[id].play()
+
+func stop(id: String) -> void:
+	if _voices.has(id):
+		_voices[id].stop()
 
 func _setup_audio_buses() -> void:
 	for bus_name in ["Music", "SFX", "Ambience", "UI"]:

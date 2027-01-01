@@ -1,6 +1,8 @@
 extends Node
 
 const GameData = preload("res://scripts/core/game_data.gd")
+const Temper = preload("res://scripts/core/temper.gd")
+const GuestBook = preload("res://scripts/core/guest_book.gd")
 
 enum GameState {
 	BOOT,
@@ -24,6 +26,8 @@ signal ticket_opened(ticket: Dictionary)
 signal item_served(ticket: Dictionary, result: Dictionary) ## result: ok, paid, tip, quality, match, item, build
 signal tickets_changed()
 signal upgrades_changed()
+signal choice_changed()
+signal said(who: Node3D, text: String, seconds: float) ## a line in a speech bubble; who is null for the chef
 
 var current_state: GameState = GameState.MAIN_MENU
 
@@ -70,13 +74,22 @@ var daily_earnings: float = 0.0
 var current_modifier: Dictionary = {}
 var _saved_event: String = ""
 
-## Open orders, oldest first: {id, slot, person, title (text key), items: [{bun, sauces, garnishes, toasted, done}], tip}
+## Open orders, oldest first: {id, slot, person, title (text key), items: [{bun, sauces, garnishes, toasted, done}], tip, mood (of the customer, 0..1), treat (on the house)}
 var tickets: Array[Dictionary] = []
 var _next_ticket_id: int = 1
 var is_cooking_station_active: bool = false
 
+var temper: Node = Temper.new()
+var guests: RefCounted = GuestBook.new()
+## What the player can decide right now, or {}: {kind, title, options: [text], seconds, left, pick: Callable(index), ignored: Callable}
+var choice: Dictionary = {}
+const CHOICE_RANK := {"talk": 0, "show": 1, "temper": 2} ## the more urgent one replaces the other
+var show_running: bool = false ## an outside shot of the chef: time, grill and customers wait
+
 func _ready() -> void:
 	randomize()
+	temper.name = "Temper"
+	add_child(temper)
 	var loaded_data := SaveSystem.load_game()
 	apply_loaded_data(loaded_data)
 	_begin_event()
@@ -86,6 +99,10 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if current_state == GameState.GAMEPLAY_ROAM or current_state == GameState.GAMEPLAY_COOKING:
 		total_playtime_seconds += delta
+		if show_running:
+			return
+		if current_state == GameState.GAMEPLAY_COOKING:
+			_wait_for_choice(delta)
 		if is_day_active:
 			time_elapsed += delta
 			day_time_updated.emit(time_elapsed, day_duration)
@@ -106,6 +123,58 @@ func _enter_part(part: int) -> void:
 func change_state(new_state: GameState) -> void:
 	current_state = new_state
 	state_changed.emit(new_state)
+
+# --- choices ------------------------------------------------------------------------------------
+func offer(new_choice: Dictionary) -> bool:
+	if not choice.is_empty():
+		if CHOICE_RANK[new_choice["kind"]] <= CHOICE_RANK[choice["kind"]]:
+			return false
+		ignore_choice()
+	choice = new_choice.merged({"left": new_choice["seconds"]})
+	choice_changed.emit()
+	return true
+
+func choose(index: int) -> void:
+	if choice.is_empty() or show_running or index < 0 or index >= choice["options"].size():
+		return
+	var chosen := choice
+	choice = {}
+	choice_changed.emit()
+	chosen["pick"].call(index)
+
+func ignore_choice() -> void:
+	if choice.is_empty():
+		return
+	var missed := choice
+	choice = {}
+	choice_changed.emit()
+	missed["ignored"].call()
+
+## Walking away from the counter ends a chat, and is a fine way to calm down.
+func leave_counter() -> void:
+	if choice.get("kind", "") == "temper":
+		choice = {}
+		choice_changed.emit()
+		temper.cool_down(0.3)
+	else:
+		ignore_choice()
+
+func _wait_for_choice(delta: float) -> void:
+	if not choice.is_empty():
+		choice["left"] -= delta
+		if choice["left"] <= 0.0:
+			ignore_choice()
+
+func _forget_choice() -> void:
+	choice = {}
+	choice_changed.emit()
+
+## Coins from people who enjoyed the show.
+func add_tips(amount: float) -> void:
+	money += amount
+	lifetime_earnings += amount
+	daily_earnings += amount
+	money_changed.emit(money)
 
 func start_new_game() -> void:
 	var defaults := SaveSystem.get_default_data()
@@ -134,8 +203,10 @@ func start_day() -> void:
 	if day_part == 0:
 		daily_served_count = 0
 		daily_earnings = 0.0
+		temper.new_day()
 	tickets.clear()
 	tickets_changed.emit()
+	_forget_choice()
 	is_day_active = true
 	_begin_event()
 	change_state(GameState.GAMEPLAY_ROAM)
@@ -159,6 +230,7 @@ func street_event() -> Dictionary:
 func end_day() -> void:
 	is_day_active = false
 	is_cooking_station_active = false
+	_forget_choice()
 	AudioManager.set_sizzle_active(false)
 	tickets.clear()
 	tickets_changed.emit()
@@ -168,7 +240,8 @@ func end_day() -> void:
 		"event": current_modifier["id"],
 		"customers_served": daily_served_count,
 		"total_earned": daily_earnings,
-		"total_money": money
+		"total_money": money,
+		"chats": temper.chats, "streak": temper.best_streak, "thrown": temper.thrown, "kicked": temper.kicked
 	}
 	current_day += 1
 	day_part = 0
@@ -180,12 +253,17 @@ func end_day() -> void:
 func open_ticket(person: Object, slot: int, items: Array, tip_multiplier: float, title: String = "") -> Dictionary:
 	for item: Dictionary in items:
 		item["done"] = false
-	var ticket := {"id": _next_ticket_id, "slot": slot, "person": person, "items": items, "tip": tip_multiplier, "title": title}
+	var ticket := {"id": _next_ticket_id, "slot": slot, "person": person, "items": items, "tip": tip_multiplier, "title": title, "mood": 0.5, "treat": false}
 	_next_ticket_id += 1
 	tickets.append(ticket)
 	ticket_opened.emit(ticket)
 	tickets_changed.emit()
 	return ticket
+
+## The customer is gone, by foot or by air.
+func cancel_ticket(ticket: Dictionary) -> void:
+	tickets.erase(ticket)
+	tickets_changed.emit()
 
 ## How well a hot dog fits an order: 1.0 = exactly right. Missing things count more than extras.
 func match_score(item: Dictionary, build: Dictionary) -> float:
@@ -250,7 +328,9 @@ func deliver_sandwich(build: Dictionary) -> Dictionary:
 		multiplier = 0.7
 	
 	var tip_bonus: float = base_price * float(current_modifier.get("tip_bonus", 0.0))
-	var paid: float = base_price * multiplier * float(ticket["tip"]) * float(target["score"]) + tip_bonus
+	var paid: float = base_price * multiplier * float(ticket["tip"]) * float(target["score"]) * temper.tip_factor(float(ticket["mood"])) + tip_bonus
+	if ticket["treat"]: # on the house
+		paid = 0.0
 	money += paid
 	lifetime_earnings += paid
 	daily_earnings += paid
@@ -261,7 +341,8 @@ func deliver_sandwich(build: Dictionary) -> Dictionary:
 		tickets.erase(ticket)
 	AudioManager.play_coin_register()
 	money_changed.emit(money)
-	var result := {"ok": true, "paid": paid, "tip": maxf(0.0, paid - base_price), "quality": quality, "match": target["score"], "item": target["item"], "build": build}
+	var result := {"ok": true, "paid": paid, "tip": maxf(0.0, paid - base_price), "quality": quality, "match": target["score"], "item": target["item"], "build": build, "treat": ticket["treat"]}
+	temper.served(result)
 	item_served.emit(ticket, result)
 	tickets_changed.emit()
 	return result
@@ -335,6 +416,8 @@ func get_current_save_dict() -> Dictionary:
 		},
 		"today": {"part": day_part, "served": daily_served_count, "earned": snappedf(daily_earnings, 0.01),
 			"event": current_modifier["id"] if is_day_active else ""}, # tomorrow's is still a surprise
+		"chef": temper.to_save(),
+		"guests": guests.to_save(),
 		"economy": {
 			"wallet_balance": snappedf(money, 0.01),
 			"lifetime_earnings": snappedf(lifetime_earnings, 0.01),
@@ -364,6 +447,8 @@ func apply_loaded_data(data: Dictionary) -> void:
 	daily_served_count = int(today.get("served", 0))
 	daily_earnings = float(today.get("earned", 0.0))
 	_saved_event = String(today.get("event", ""))
+	temper.from_save(data.get("chef", {}))
+	guests.from_save(data.get("guests", {}))
 	if data.has("meta"):
 		current_day = int(data["meta"].get("day_number", 1))
 		total_playtime_seconds = float(data["meta"].get("total_playtime_seconds", 0.0))

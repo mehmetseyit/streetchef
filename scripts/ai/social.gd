@@ -24,7 +24,11 @@ func _init(owner: Node3D) -> void:
 
 func update(delta: float) -> void:
 	for party in crowd.parties:
-		if party.state == "leave":
+		if party.chatting:
+			continue
+		if party.state == "watch":
+			_watch(party, delta)
+		elif party.state == "leave":
 			_quiet(party)
 		elif party.size() == 1:
 			_alone(party, delta)
@@ -129,6 +133,58 @@ func _group_selfie(p: Node3D, here: Array, may_turn: bool) -> void:
 func _with_phone(p: Node3D, gesture: String, seconds: float) -> void:
 	p.rig.hold(Builder.food(["food_phone"]))
 	p.rig.start_gesture(gesture, seconds)
+
+# --- the chef's audience ----------------------------------------------------------------------------
+func _watch(party: RefCounted, delta: float) -> void:
+	party.talk_timer -= delta
+	if party.talk_timer > 0.0:
+		return
+	party.talk_timer = randf_range(2.5, 5.0)
+	var here: Array = party.members.filter(func(p: Node3D) -> bool: return not p.is_walking() and p.rig.gesture.is_empty())
+	for p in party.members:
+		p.rig.talking = false
+	if here.is_empty():
+		return
+	for p in here: # back to the cart, whatever happened on the square
+		p.facing = party.spot["yaw"]
+	var p: Node3D = here.pick_random()
+	p.rig.look = Vector2.ZERO
+	var roll := randf()
+	if roll < 0.30:
+		_take_photo(p, "selfie" if randf() < 0.3 else "photo")
+	elif p.role == "fan" and roll < 0.50:
+		p.rig.start_gesture("wave", 2.0)
+		p.emote(["😍", "❤️", "🥰", "💐"].pick_random())
+	elif p.role == "fan" and roll < 0.62:
+		p.bark(Loc.line("bark.fan"), Color("#FFD0DC"))
+	elif roll < 0.80 and here.size() > 1: # whisper to the friend next to them
+		var friend: Node3D = here[(here.find(p) + 1) % here.size()]
+		p.rig.talking = true
+		p.rig.look = Vector2(clampf(wrapf(atan2(friend.position.x - p.position.x, friend.position.z - p.position.z) - p.facing, -PI, PI), -0.9, 0.9), 0.0)
+		friend.rig.laugh(1.4)
+	else:
+		p.emote(["👀", "👏", "😋", "🤩"].pick_random())
+
+## The street enjoys what the chef just did. how: "cheer" or "laugh".
+func applaud(how: String, near: Vector3, reach: float = 9.0) -> int:
+	var crowd_here: Array = crowd.people.filter(func(p: Node3D) -> bool: return not p.indoors and p.position.distance_to(near) < reach and p.party.state != "show")
+	crowd_here.shuffle()
+	var barks := 0
+	for p in crowd_here:
+		if p.is_walking() or p.is_eating():
+			continue
+		if p.seat_height == 0.0 and not p.party.state in ["order", "served", "queue"]:
+			crowd._face_point(p, near)
+		p.rig.look = Vector2.ZERO
+		if how == "laugh":
+			p.rig.start_gesture("", 0.0)
+			p.rig.laugh(randf_range(1.8, 3.0))
+		else:
+			p.rig.start_gesture(["clap", "clap", "wave", "thumb", "clap"].pick_random(), randf_range(2.0, 3.5))
+		if barks < 3 and randf() < 0.5:
+			barks += 1
+			p.bark(Loc.line("bark." + how))
+	return crowd_here.size()
 
 # --- friends ------------------------------------------------------------------------------------
 ## One talks, the others look at them; now and then the whole party laughs, dances or takes a picture.

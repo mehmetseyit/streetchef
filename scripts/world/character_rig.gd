@@ -12,6 +12,9 @@ const HANDS := {"loose": [0.15, 0.22, 0.30, 0.36], "hold": [0.45, 0.52, 0.56, 0.
 ## Dark and bright cloths, as seen on a rainy street
 const UMBRELLAS := ["#23272E", "#23272E", "#2C3E63", "#7A2630", "#2F5D4A", "#D8412F", "#F0B93A", "#3F8FB5", "#E8DFCF", "#8A5AA8"]
 const PHONES := ["phone", "photo", "selfie", "stream"]
+## Gestures played from a recording: [clip, seconds to blend in]
+const ACTS := {"flex": ["flex", 0.35], "shrug": ["shrug", 0.35], "stretch": ["stretch", 0.35], "throw": ["throw", 0.15], "kick": ["kick", 0.0], "duck": ["duck", 0.15], "bow": ["bow", 0.35],
+	"upset": ["upset", 0.20], "get_up": ["get_up", 0.0], "drum": ["drum", 0.25], "chicken": ["chicken", 0.30]}
 
 var walking: bool = false
 var walk_speed: float = 1.2
@@ -32,6 +35,8 @@ var idle_clip: String = "idle_neutral"
 var talk_clips: Array = ["talk_a", "talk_b"]
 var umbrella_up: bool = false    ## only with carry_umbrella()
 var cheer: float = 0.0           ## how much they smile without a reason
+var sour: float = 0.0            ## 0 = no reason to frown, 1 = furious
+var juggling: Array = [Vector3.ZERO, Vector3.ZERO] ## where the hands are wanted for the gesture "juggle"
 
 var _skel: Skeleton3D
 var _player: AnimationPlayer
@@ -62,6 +67,8 @@ var _turned: Array[Quaternion] = [Quaternion.IDENTITY, Quaternion.IDENTITY]
 var _grip: Array[float] = [0.0, 0.0]                       ## how much each hand follows its target
 var _hand_at: Array[Transform3D] = [Transform3D(), Transform3D()]
 var _held: MeshInstance3D = null
+var _tool: bool = false                                    ## held by a handle in the fist
+var _stuck: MeshInstance3D = null                          ## something on the face
 var _carries_bag: bool = false                             ## the left hand is taken
 var _umbrella: MeshInstance3D = null                       ## open, above the head
 var _closed_umbrella: MeshInstance3D = null                ## hanging from the left hand
@@ -194,8 +201,43 @@ func _put_phone_away() -> void:
 func laugh(seconds: float = 1.6) -> void:
 	laughing = seconds
 
-## Puts a small prop in the right hand; null empties it.
-func hold(mesh: Mesh) -> void:
+## Seconds from the start of a throw or kick to the moment it is all about.
+static func moment(act: String) -> float:
+	return Builder.data.motion_info[ACTS[act][0]]["moment"]
+
+static func length(act: String) -> float:
+	return Builder.data.motion_info[ACTS[act][0]]["length"]
+
+## From sitting or flying to standing without easing into it.
+func stand_up_now() -> void:
+	sit_height = 0.0
+	_sit = 0.0
+
+## Where the right hand is, in the street.
+func hand_position() -> Vector3:
+	return _skel.global_transform * (_skel.get_bone_global_pose(_bone["hand_R"]) * ((_rest["middle_R"] - _rest["hand_R"]) * 0.9))
+
+func face_position() -> Vector3:
+	return _skel.global_transform * (_skel.get_bone_global_pose(_bone["head"]) * (_rest["mouth"] - _rest["head"] + Vector3(0, 0.035, 0.11)))
+
+## Sticks a prop on the face, where it stays; null wipes it off.
+func stick(mesh: Mesh) -> void:
+	if _stuck:
+		_stuck.queue_free()
+		_stuck = null
+	if mesh:
+		_stuck = MeshInstance3D.new()
+		_stuck.mesh = mesh
+		_skel.add_child(_stuck)
+		_place_stuck()
+
+func _place_stuck() -> void:
+	if _stuck:
+		_stuck.transform = _skel.get_bone_global_pose(_bone["head"]) * Transform3D(Basis.IDENTITY, _rest["mouth"] - _rest["head"] + Vector3(0.0, 0.042, 0.100))
+
+## Puts a small prop in the right hand; null empties it. as_tool: gripped by its handle.
+func hold(mesh: Mesh, as_tool: bool = false) -> void:
+	_tool = as_tool
 	if _held:
 		_held.queue_free()
 		_held = null
@@ -257,12 +299,16 @@ func _choose_clip() -> void:
 		_player.speed_scale = clampf(walk_speed / (info["speed"] * _skel.motion_scale * _height), 0.5, 1.9)
 		return
 	_player.speed_scale = 1.0
-	if cooking:
+	if gesture in ACTS:
+		_play(ACTS[gesture][0], ACTS[gesture][1])
+	elif cooking or gesture == "juggle":
 		_play("idle_neutral", 0.3)
-	elif gesture in ["dance", "flex", "shrug", "stretch"]:
-		if gesture != "dance":
-			_play({"flex": "flex", "shrug": "shrug", "stretch": "stretch"}[gesture], 0.35)
-		elif not _clip.begins_with("dance"):
+	elif gesture == "sing":
+		_play("happy_a", 0.4)
+	elif gesture == "flail":
+		_play("idle_neutral", 0.1)
+	elif gesture == "dance":
+		if not _clip.begins_with("dance"):
 			_play(["dance_twist", "dance_charleston", "dance_macarena"].pick_random(), 0.35)
 	elif laughing > 0.0 and not eating:
 		if not _clip.begins_with("laugh"):
@@ -313,6 +359,7 @@ func _animate(delta: float) -> void:
 	_move_face(delta)
 	_use_hands(delta)
 	_place_held()
+	_place_stuck()
 	if _umbrella:
 		_place_umbrella(delta)
 
@@ -366,20 +413,26 @@ func _move_face(delta: float) -> void:
 	var happy := cheer
 	if amused:
 		happy = 1.0
-	elif gesture in ["selfie", "wave", "peace", "horns", "thumb", "dance", "clap", "cuddle"] or gesture == "stream":
+	elif gesture in ["selfie", "wave", "peace", "horns", "thumb", "dance", "clap", "cuddle", "stream", "sing", "juggle", "bow", "drum", "chicken"]:
 		happy = 0.75
+	elif sour > 0.0: # the corners of the mouth go down
+		happy = -0.55 * sour
 	elif talking or eating:
 		happy = maxf(cheer, 0.30)
 	_smile = lerpf(_smile, happy, 1.0 - exp(-delta * 7.0))
 	var open := 0.0
 	if amused:
 		open = 0.45 + 0.35 * absf(sin(_clock * 9.0))
+	elif gesture in ["flail", "upset"]:
+		open = 0.75 + 0.25 * sin(_clock * 11.0)
+	elif gesture == "sing": # long notes
+		open = 0.25 + 0.55 * absf(sin(_clock * 2.6)) * (0.7 + 0.3 * sin(_clock * 21.0))
 	elif talking or gesture == "stream":
 		open = maxf(0.0, sin(_clock * 13.0) * 0.5 + sin(_clock * 7.9 + 1.0) * 0.5) * 0.65 * (0.5 + 0.5 * sin(_clock * 1.7))
 	if eating:
 		open = smoothstep(0.35, 0.85, bite) * 0.95 if bite > 0.3 else open * 0.4 + maxf(0.0, sin(_clock * 8.0)) * 0.10
 	_mouth = lerpf(_mouth, open, 1.0 - exp(-delta * 18.0))
-	_brow = lerpf(_brow, 0.7 if amused else maxf(0.0, sin(_clock * 1.3)) * (0.8 if talking else 0.15), 1.0 - exp(-delta * 6.0))
+	_brow = lerpf(_brow, 0.7 if amused else -0.85 * sour if sour > 0.0 else maxf(0.0, sin(_clock * 1.3)) * (0.8 if talking else 0.15), 1.0 - exp(-delta * 6.0))
 	_skel.set_bone_pose_rotation(_bone["jaw"], Quaternion(Vector3.RIGHT, _mouth * 0.30))
 	var moves: Dictionary = Builder.data.cage["moves"]
 	var shut := 1.0 if _blink < 0.0 else 0.06 + 0.30 * _smile * _smile
@@ -402,7 +455,20 @@ func _use_hands(delta: float) -> void:
 	if _sit > 0.0 or _heel > 0.0: # targets move with the body
 		drop = _skel.get_bone_pose_position(_bone["hips"]) - _rest["hips"]
 	var mouth: Vector3 = _rest["mouth"]
-	if cooking:
+	if gesture in ACTS:
+		pass # the recording moves the arms
+	elif gesture == "juggle":
+		aim[0] = [juggling[0], Vector3(-0.15, 0.10, 1), Vector3(0, 1, -0.1), "hold"]
+		aim[1] = [juggling[1], Vector3(0.15, 0.10, 1), Vector3(0, 1, -0.1), "hold"]
+	elif gesture == "flail":
+		for side in 2:
+			var way := 1.0 if side == 0 else -1.0
+			var turn := _clock * 13.0 + side * 1.9
+			aim[side] = [_rest["arm_L" if side == 0 else "arm_R"] + Vector3(way * (0.28 + 0.10 * sin(turn)), 0.22 + 0.20 * cos(turn), 0.12 + 0.18 * sin(turn)), Vector3(way * 0.6, 1, 0.2), Vector3(0, 0, 1), "open"]
+	elif gesture == "sing":
+		aim[1] = [mouth + Vector3(-0.035, -0.115, 0.125), Vector3(0.75, 0.35, 0.35), Vector3(0.25, 0.1, -0.95), "grip"]
+		aim[0] = [_rest["arm_L"] + Vector3(0.24 + 0.10 * sin(_clock * 1.3), 0.02 + 0.16 * sin(_clock * 0.9), 0.32), Vector3(0.45, 0.45, 0.8), Vector3(-0.3, 0.9, 0.1), "open"]
+	elif cooking:
 		var stir := _clock * 2.1
 		aim[0] = [Vector3(0.20, 1.01, 0.46), Vector3(-0.35, -0.25, 1), Vector3(-0.3, -1, 0), "hold"]
 		aim[1] = [Vector3(-0.15 + 0.05 * sin(stir), 1.04 + 0.02 * sin(stir * 2.0), 0.42 + 0.05 * cos(stir)), Vector3(0.4, -0.35, 1), Vector3(0.6, -0.8, 0), "hold"]
@@ -570,12 +636,16 @@ func _frame_up(up: Vector3) -> Basis:
 func _place_held() -> void:
 	if _held == null:
 		return
-	_held.visible = _grip[1] > 0.4
-	var hand := _hand_at[1]
+	var acting := gesture in ACTS
+	_held.visible = acting or _grip[1] > 0.4
+	var hand := _skel.get_bone_global_pose(_bone["hand_R"]) if acting else _hand_at[1]
 	var palm := hand.basis * _palm[1]
 	var fingers: Vector3 = hand.basis * (_rest["middle_R"] - _rest["hand_R"])
 	var left: float = _held.get_meta("left", 1.0)
-	if gesture in PHONES: # the screen looks back out of the palm, at its owner
+	if _tool: # it stands up out of the fist on the side of the thumb
+		var shaft: Vector3 = (hand.basis * (_rest["index_R"] - _rest["ring_R"])).slide(palm).normalized()
+		_held.transform = Transform3D(Basis(shaft.cross(palm), shaft, palm), hand.origin + fingers * 0.95 + palm * 0.022)
+	elif gesture in PHONES: # the screen looks back out of the palm, at its owner
 		var up := fingers.normalized().lerp(Vector3.UP, 0.65).slide(palm).normalized()
 		_held.transform = Transform3D(Basis(up.cross(-palm), up, -palm), hand.origin + fingers * 1.15 + palm * 0.026)
 	else: # food lies across the hand and turns its end to the mouth for a bite

@@ -12,7 +12,7 @@ but there is still no game over. Where the two disagree, this file counts.
 | 1. Living street | Done |
 | 2. New people | Done |
 | 3. Full menu and cooking | **Next** |
-| 4. Conversations and the chef's temper | Not started |
+| 4. Conversations and the chef's temper | Done, built before stage 3 |
 | 5. Special visitors and surprises | Not started |
 | 6. Balance, sound and polish | Not started |
 
@@ -53,17 +53,19 @@ Each stage ends playable and tested, and then waits until it has been played by 
 - [ ] Fit the rainy-day bun warmer to the new times (it takes 2.5 seconds today)
 - [ ] Food moves into data files, like people and events
 
-## 4. Conversations and the chef's temper
+## 4. Conversations and the chef's temper (done)
 
-- [ ] Chat while the food cooks: you pick replies, and customers remember them
-- [ ] Needs, moods and memory for customers, with written lines in both languages, all offline
-- [ ] Good streak: knife and spatula stunts, singing, jokes, bigger tips and a growing crowd
-- [ ] Bad streak: grumbling, bleeped curses and flying utensils
-- [ ] Anger meter: when it is full you can throw, kick or calm down; wait too long and he snaps on his own
-- [ ] Trolls who can get a tomato in the face or be kicked off the street
-- [ ] Fans who come to watch, take photos and flirt
-- [ ] Police who like the chef and swap jokes with him
-- [ ] Short outside camera shots for big stunts, throws and kicks
+- [x] Chat while the food cooks: you pick replies, and customers remember them
+- [x] Needs, moods and memory for customers, with written lines in both languages, all offline
+- [x] Good streak: knife and spatula stunts, singing, jokes, bigger tips and a growing crowd
+- [x] Bad streak: grumbling, bleeped curses and flying utensils
+- [x] Anger meter: when it is full you can throw, kick or calm down; wait too long and he snaps on his own
+- [x] Trolls who can get a tomato in the face or be kicked off the street
+- [x] Fans who come to watch, take photos and flirt
+- [x] Police who like the chef and swap jokes with him
+- [x] Short outside camera shots for big stunts, throws and kicks
+
+The sounds are simple generated ones for now; voices and recorded sounds come in stage 6.
 
 ## 5. Special visitors and surprises
 

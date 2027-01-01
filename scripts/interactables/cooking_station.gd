@@ -298,9 +298,22 @@ func enter_station() -> void:
 	GameManager.change_state(GameManager.GameState.GAMEPLAY_COOKING)
 	_emit_state()
 
+## Out of the picture while the chef is seen from outside, and back again.
+func leave_stage(gone: bool) -> void:
+	fp_hands["root"].visible = not gone and is_active
+	hover_changed.emit("", Vector2.ZERO)
+	_update_selected_bun_visual()
+	if not gone and is_active:
+		station_camera.make_current()
+
+func toast(text: String) -> void:
+	status_feedback_msg = text
+	_emit_state()
+
 func exit_station() -> void:
 	if not is_active:
 		return
+	GameManager.leave_counter()
 	is_active = false
 	prompt_label.visible = true
 	hover_changed.emit("", Vector2.ZERO)
@@ -318,7 +331,7 @@ func exit_station() -> void:
 		GameManager.change_state(GameManager.GameState.GAMEPLAY_ROAM)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_active or GameManager.current_state != GameManager.GameState.GAMEPLAY_COOKING:
+	if not is_active or GameManager.show_running or GameManager.current_state != GameManager.GameState.GAMEPLAY_COOKING:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		_update_hovered_object()
@@ -479,7 +492,7 @@ func _get_dynamic_candidates() -> Array[Dictionary]:
 	return list
 
 func _update_hovered_object() -> void:
-	if not is_active or not station_camera:
+	if not is_active or not station_camera or get_viewport().gui_get_hovered_control() != null: # answering a customer
 		hovered_action = {}
 		hover_changed.emit("", Vector2.ZERO)
 		return
@@ -558,6 +571,13 @@ func _animate_hand_to(is_right_hand: bool, target_local_pos: Vector3) -> void:
 	tw.tween_property(hand, "position", reach_pos, 0.11).set_trans(Tween.TRANS_SINE)
 	tw.tween_property(hand, "position", rest_pos, 0.16).set_trans(Tween.TRANS_SINE)
 
+## A little twirl of the spatula after a perfect one.
+func _flourish() -> void:
+	var hand: Node3D = fp_hands["right_hand"]
+	var tw := create_tween()
+	tw.tween_property(hand, "rotation_degrees:z", -364.0, 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(func() -> void: hand.rotation_degrees.z = -4.0)
+
 func _animate_bottle_squirt(sauce_id: String) -> void:
 	if not bottle_nodes.has(sauce_id):
 		return
@@ -570,6 +590,8 @@ func _animate_bottle_squirt(sauce_id: String) -> void:
 	tw.parallel().tween_property(b_node, "rotation_degrees:x", 0.0, 0.16)
 
 func _process(delta: float) -> void:
+	if GameManager.show_running: # the grill waits for the chef
+		return
 	if is_active:
 		_update_hovered_object()
 		if not active_bun_selector.is_empty() and active_bun_selector["root"].visible:
@@ -585,6 +607,8 @@ func _process(delta: float) -> void:
 		if slot["active"]:
 			any_sizzling = true
 			var prog: float = minf(2.0, float(slot["progress"]) + delta * heat_rate)
+			if prog > 1.8 and float(slot["progress"]) <= 1.8 and GameManager.is_day_active: # burnt, and he knows it
+				GameManager.temper.annoy(0.10)
 			slot["progress"] = prog
 			highest_prog = maxf(highest_prog, prog)
 			_update_sausage_visual(grill_sausages[i], prog, String(slot["protein_type"]))
@@ -879,7 +903,8 @@ func ui_serve_order() -> void:
 		return
 	_copy_slot_state(served_slot, served_plate_slot)
 	
-	GameManager.deliver_sandwich(_build_of(served_slot))
+	if GameManager.deliver_sandwich(_build_of(served_slot)).get("quality", "") == "golden":
+		_flourish()
 	# The customer takes the plate a moment later, unless another hot dog has been served meanwhile
 	_plates_served += 1
 	var plate := _plates_served

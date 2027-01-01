@@ -1,10 +1,17 @@
 extends SceneTree
 ## Packs what art/scripts/people.py and motions.py wrote into one resource. Run by art/scripts/build_all.sh:
 ##   PEOPLE_CACHE=... godot --headless --path . -s tools/pack_people.gd
+##   godot --headless --path . -s tools/pack_people.gd -- motions      (only the recordings; no cache needed)
 
 const TARGET := "res://assets/people/people.res"
 
 func _initialize() -> void:
+	if OS.get_cmdline_user_args().has("motions"):
+		var packed: PeopleData = load(TARGET)
+		packed.motion_info = {}
+		_pack_motions(packed, _read(ProjectSettings.globalize_path("res://art/source/motions")))
+		_save(packed)
+		return
 	var cache := OS.get_environment("PEOPLE_CACHE")
 	var data := PeopleData.new()
 	var body := _read(cache + "/body")
@@ -44,6 +51,9 @@ func _initialize() -> void:
 				"slot": p["slot"], "shade": _round(p["shade"], 64.0), "color": p["color"], "bones": p["bones"], "weights": _shares(p["weights"]),
 				"index": p["index"], "covers": p["covers"], "layer": float(p["layer"])}
 	_pack_motions(data, _read(ProjectSettings.globalize_path("res://art/source/motions")))
+	_save(data)
+
+func _save(data: PeopleData) -> void:
 	var error := ResourceSaver.save(data, TARGET, ResourceSaver.FLAG_COMPRESS)
 	print("[pack] %s: %d parts, %d food, %d motions, %.1f MB, error %d" % [TARGET, data.parts.size(), data.food.size(), data.motion_info.size(), FileAccess.get_file_as_bytes(TARGET).size() / 1048576.0, error])
 	quit(error)
@@ -73,7 +83,7 @@ func _pack_motions(data: PeopleData, motions: Dictionary) -> void:
 			clip.position_track_insert_key(place, f * step, Vector3(hips[f * 3], hips[f * 3 + 1], hips[f * 3 + 2]))
 		clip.optimize(0.004, 0.004, 3)
 		data.motions.add_animation(name, clip)
-		data.motion_info[name] = {"speed": float(m["speed"]), "length": float(m["length"]), "loop": bool(m["loop"])}
+		data.motion_info[name] = {"speed": float(m["speed"]), "length": float(m["length"]), "loop": bool(m["loop"]), "moment": float(m.get("moment", 0.0))}
 
 func _read(path: String) -> Dictionary:
 	var index: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path + ".json"))

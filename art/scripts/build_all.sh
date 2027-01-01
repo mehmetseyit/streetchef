@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rebuild .blend + .glb files from the modelling scripts, and the people.
 #   ./build_all.sh              everything
-#   ./build_all.sh town cart    only the named assets (town kitchen cart events people)
+#   ./build_all.sh town cart    only the named assets (town kitchen cart events show people)
 #   NO_AO=1 ./build_all.sh town much faster preview without baked shading
 cd "$(dirname "$0")"
 export PEOPLE_CACHE="${PEOPLE_CACHE:-/tmp/street_people}"
@@ -16,4 +16,4 @@ build() {
   godot --headless --path ../.. -s tools/pack_people.gd 2>&1 | grep -E "^\[|ERROR"
 }
 export -f run build
-printf '%s\n' ${@:-town kitchen cart events people} | xargs -P 4 -I{} bash -c 'build {}'
+printf '%s\n' ${@:-town kitchen cart events show people} | xargs -P 4 -I{} bash -c 'build {}'

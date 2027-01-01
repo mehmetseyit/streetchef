@@ -25,6 +25,7 @@ extends CanvasLayer
 @onready var options_panel: Panel = $OptionsPanel
 
 const Person = preload("res://scripts/ai/person.gd")
+const ChatPanel = preload("res://scripts/ui/chat_panel.gd")
 const SELECTED_COLOR := Color(1.0, 0.86, 0.5)
 
 var doneness_fill := StyleBoxFlat.new()
@@ -35,7 +36,17 @@ var ticket_cards: Array[Dictionary] = [] ## one per place at the counter: {panel
 var _last_state: Dictionary = {}
 var _last_summary: Dictionary = {}
 
+var chat: Control
+var chef_heading: Label
+var anger_bar: ProgressBar
+var anger_fill := StyleBoxFlat.new()
+
 func _ready() -> void:
+	_add_chef_meter()
+	chat = ChatPanel.new()
+	chat.name = "Chat"
+	add_child(chat)
+	move_child(chat, station_ui.get_index() + 1)
 	_apply_cozy_theme()
 	GameManager.state_changed.connect(_on_state_changed)
 	GameManager.money_changed.connect(_on_money_changed)
@@ -50,6 +61,7 @@ func _ready() -> void:
 		station.connect("hover_changed", _on_hover_changed)
 	
 	GameManager.tickets_changed.connect(_refresh_tickets)
+	GameManager.temper.changed.connect(_refresh_chef_meter)
 	_setup_settings_panel()
 	_refresh_texts()
 	_on_state_changed(GameManager.current_state)
@@ -65,6 +77,7 @@ func _refresh_texts() -> void:
 	_on_day_started(GameManager.current_day, GameManager.current_modifier)
 	_on_time_updated(GameManager.time_elapsed, GameManager.day_duration)
 	_refresh_tickets()
+	_refresh_chef_meter()
 	if not _last_state.is_empty():
 		_on_cooking_state_updated(_last_state)
 	if not _last_summary.is_empty():
@@ -122,9 +135,49 @@ func _apply_cozy_theme() -> void:
 	doneness_fill.set_corner_radius_all(4)
 	doneness_bar.add_theme_stylebox_override("background", bar_bg)
 	doneness_bar.add_theme_stylebox_override("fill", doneness_fill)
+	anger_fill.set_corner_radius_all(4)
+	anger_bar.add_theme_stylebox_override("background", bar_bg)
+	anger_bar.add_theme_stylebox_override("fill", anger_fill)
+
+## How the chef is doing, on top of the grill panel.
+func _add_chef_meter() -> void:
+	var box: VBoxContainer = $StationUI/CookingPanel/VBox
+	chef_heading = Label.new()
+	chef_heading.add_theme_font_size_override("font_size", 15)
+	box.add_child(chef_heading)
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	var label := Label.new()
+	label.text = "hud.anger"
+	label.add_theme_font_size_override("font_size", 13)
+	row.add_child(label)
+	anger_bar = ProgressBar.new()
+	anger_bar.show_percentage = false
+	anger_bar.max_value = 1.0
+	anger_bar.step = 0.0
+	anger_bar.custom_minimum_size.y = 10
+	anger_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	anger_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(anger_bar)
+	box.move_child(chef_heading, 0)
+	box.move_child(row, 1)
+
+func _refresh_chef_meter() -> void:
+	var temper: Node = GameManager.temper
+	chef_heading.text = tr("mood." + temper.mood_name())
+	if temper.streak >= 2:
+		chef_heading.text += "  ·  " + tr("hud.streak").format({"count": temper.streak})
 
 func _process(_delta: float) -> void:
-	station_ui.visible = (GameManager.current_state == GameManager.GameState.GAMEPLAY_COOKING)
+	station_ui.visible = GameManager.current_state == GameManager.GameState.GAMEPLAY_COOKING and not GameManager.show_running
+	if not station_ui.visible:
+		return
+	anger_bar.value = lerpf(anger_bar.value, GameManager.temper.anger, 0.15)
+	anger_fill.bg_color = Color("#6FBF5B").lerp(Color("#E0503C"), smoothstep(0.2, 0.9, anger_bar.value))
+	# The chat panel takes the bottom of the screen; messages move up while it is open
+	var lift: float = chat.panel.size.y + 10.0 if chat.panel.visible else 0.0
+	feedback_label.offset_bottom = -20.0 - lift
+	feedback_label.offset_top = -58.0 - lift
 
 func _on_state_changed(new_state: GameManager.GameState) -> void:
 	main_menu_panel.visible = (new_state == GameManager.GameState.MAIN_MENU)
@@ -200,7 +253,7 @@ func _refresh_tickets() -> void:
 		var card: Dictionary = ticket_cards[ticket["slot"]]
 		card["ticket_id"] = ticket["id"]
 		card["panel"].visible = true
-		card["title"].text = "%d  %s" % [ticket["slot"] + 1, tr(ticket["title"])]
+		card["title"].text = "%d  %s  %s" % [ticket["slot"] + 1, tr(ticket["title"]), _ticket_sign(ticket)]
 		var orders := {} # recipe text -> how many; what has been served disappears
 		for item: Dictionary in ticket["items"]:
 			if not item["done"]:
@@ -225,6 +278,15 @@ func _refresh_tickets() -> void:
 		ticket_cards[0]["panel"].visible = true
 		ticket_cards[0]["title"].text = tr("ticket.waiting")
 		ticket_cards[0]["recipe"].text = tr("ticket.waiting_hint")
+
+## How the customer feels about waiting, at a glance.
+func _ticket_sign(ticket: Dictionary) -> String:
+	if ticket["treat"]:
+		return "🎁"
+	if is_instance_valid(ticket["person"]) and ticket["person"].get("role") == "troll":
+		return "👹"
+	var mood: float = ticket["mood"]
+	return "😄" if mood > 0.75 else "🙂" if mood > 0.45 else "😐" if mood > 0.25 else "😠"
 
 ## The order that suits the selected hot dog best lights up.
 func _highlight_ticket(ticket_id: int) -> void:
@@ -294,6 +356,8 @@ func _show_summary() -> void:
 		"earned": "%.2f" % _last_summary["total_earned"],
 		"money": "%.2f" % _last_summary["total_money"]
 	})
+	if _last_summary.has("chats"):
+		$DaySummaryPanel/VBox/Stats.text += "\n" + tr("summary.chef").format({"chats": _last_summary["chats"], "streak": _last_summary["streak"], "thrown": _last_summary["thrown"], "kicked": _last_summary["kicked"]})
 
 func _refresh_upgrade_buttons() -> void:
 	var buttons := $DaySummaryPanel/VBox/UpgradeButtons

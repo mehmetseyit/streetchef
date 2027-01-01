@@ -291,7 +291,7 @@ func _separate(delta: float, chef: Node3D) -> void:
 	for p in moves:
 		var step: Vector3 = moves[p].limit_length(1.5 * delta)
 		var at: Vector3 = p.position + step
-		p.position = _keep_on_ground(p.position, at, delta) if p.party.spot.get("kind", "sight") in ["sight", "circle"] else at
+		p.position = _keep_on_ground(p.position, at, delta) if p.party.spot.get("kind", "sight") in ["sight", "circle", "watch"] else at
 
 func _gives_way(p: Node3D) -> float:
 	if p.seat_height > 0.0 and not p.is_walking():

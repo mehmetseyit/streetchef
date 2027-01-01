@@ -14,6 +14,7 @@ var ticket: Dictionary = {}
 var food: Array = []             ## per member: prop parts, or [] while they have nothing
 var speaker: Node3D = null
 var talk_timer: float = 0.0
+var chatting: bool = false       ## busy with the chef: social.gd leaves them alone
 
 func leader() -> Node3D:
 	return members[0]

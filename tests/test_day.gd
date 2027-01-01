@@ -73,10 +73,37 @@ func run() -> void:
 	var ordering := {}
 	var turned_away := {}
 	var time := 0.0
+	var thinking := 0.0
+	var show: Node3D = current_scene.get_node("Show")
+	var last_show := ""
+	var chosen := {}
+	var roles := {}
+	var young_roles := {}
 	while time < 355.0 and gm.is_day_active:
 		await process_frame
 		var delta: float = root.get_process_delta_time()
+		if gm.show_running: # the clock waits; most shows are cut short
+			if show.running != last_show:
+				last_show = show.running
+				if randf() < 0.7:
+					show._skip = true
+			continue
+		last_show = ""
 		time += delta
+		if not gm.choice.is_empty(): # answers after a moment, or sometimes not at all
+			thinking += delta
+			if thinking > 2.5:
+				thinking = 0.0
+				chosen[gm.choice["kind"]] = chosen.get(gm.choice["kind"], 0) + 1
+				if randf() < 0.85:
+					gm.choose(randi() % 3)
+				else:
+					gm.ignore_choice()
+		for p in crowd.people:
+			if p.role:
+				roles[p.role] = true
+				if p.is_minor():
+					young_roles[p.archetype] = true
 		for ticket in gm.tickets:
 			if not opened.has(ticket["id"]):
 				opened[ticket["id"]] = time
@@ -86,7 +113,7 @@ func run() -> void:
 			var ticket: Dictionary = gm.tickets[0]
 			var item: Dictionary = ticket["items"].filter(func(i: Dictionary) -> bool: return not i["done"])[0]
 			waits.append(time - opened[ticket["id"]])
-			paid += gm.deliver_sandwich({"bun_type": item["bun"], "protein_type": "beef_frank", "sausage_doneness": 1.0, "sauces": item["sauces"], "garnishes": item["garnishes"], "toasted": item["toasted"]})["paid"]
+			paid += gm.deliver_sandwich({"bun_type": item["bun"], "protein_type": "beef_frank", "sausage_doneness": 1.0 if randf() < 0.8 else 2.0, "sauces": item["sauces"], "garnishes": item["garnishes"], "toasted": item["toasted"]})["paid"]
 			next_serve = 9.0
 		for party in crowd.counter:
 			if party and party.state in ["order", "served"] and not party.leader().is_walking():
@@ -136,6 +163,8 @@ func run() -> void:
 				if not p.indoors and not q.indoors and at.distance_to(q.position) < 0.36:
 					close_time += delta
 	check("customers keep coming", gm.daily_served_count >= [12, 25, 18, 20][part] * (0.85 if rain else 1.0), "%d served, $%.0f, longest line %d" % [gm.daily_served_count, paid, worst_queue])
+	check("customers chat with the chef", chosen.get("talk", 0) >= [1, 6, 6, 6][part], "%s, %d chats, %d thrown, %d kicked, best streak %d" % [chosen, gm.temper.chats, gm.temper.thrown, gm.temper.kicked, gm.temper.best_streak])
+	check("trolls come, and watchers too", roles.has("troll") and young_roles.is_empty(), "%s, %d remembered" % [roles.keys(), gm.guests.guests.size()])
 	waits.sort()
 	print("INFO|wait after ordering: middle %.0f s, longest %.0f s" % [waits[waits.size() / 2], waits[-1]])
 	check("nobody gets stuck", longest_stuck < 6.0, "%.1f s, %s" % [longest_stuck, stuck_where])

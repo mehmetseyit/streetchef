@@ -46,7 +46,7 @@ func run() -> void:
 		var source := FileAccess.get_file_as_string(path)
 		for m in RegEx.create_from_string("\"([a-z]+)(\\.[a-z_]+)+\"").search_all(source):
 			var key := m.get_string().trim_prefix("\"").trim_suffix("\"")
-			if groups.has(m.get_string(1)) and not english.has(key):
+			if groups.has(m.get_string(1)) and not english.has(key) and not english.has(key + ".1"):
 				unknown.append("%s in %s" % [key, path])
 		for m in RegEx.create_from_string("\"[^\"\\n]*[çğışöüÇĞİŞÖÜ][^\"\\n]*\"").search_all(source):
 			hard_coded.append("%s in %s" % [m.get_string(), path])
@@ -80,7 +80,7 @@ func check_fit(loc: Node) -> void:
 			for event: String in events:
 				for owned in [false, true]:
 					set_upgrades(gm, owned)
-					hud._on_day_ended({"day": 365, "event": event, "customers_served": 240, "total_earned": 12345.67, "total_money": 123456.78})
+					hud._on_day_ended({"day": 365, "event": event, "customers_served": 240, "total_earned": 12345.67, "total_money": 123456.78, "chats": 120, "streak": 120, "thrown": 24, "kicked": 24})
 					await process_frame
 					var inside := panel.get_global_rect()
 					for child: Control in panel.find_children("*", "Control", true, false):
@@ -142,9 +142,47 @@ func check_fit(loc: Node) -> void:
 				label.text = tr(key).format({"number": 3, "count": 4, "percent": 180})
 				if label.get_minimum_size().x > 760.0:
 					too_big.append("%s %.0f wide" % [key, label.get_minimum_size().x])
+		gm.temper.streak = 24
+		gm.temper.mood = 1.0
+		gm.temper.changed.emit()
+		for mood: String in ["radiant", "cheerful", "calm", "grumpy", "furious"]:
+			var heading: Label = hud.chef_heading
+			heading.text = tr("mood." + mood) + "  ·  " + tr("hud.streak").format({"count": 24})
+			if heading.get_minimum_size().x > 252.0:
+				too_big.append("mood %s %.0f wide" % [mood, heading.get_minimum_size().x])
+		await check_chat(loc, code, gm, hud.chat, too_big)
 		check(code + ": everything fits", too_big)
 		gm.tickets.clear()
 	busy.free()
+
+## Every conversation in its bubbles and buttons.
+func check_chat(loc: Node, code: String, gm: Node, chat: Control, too_big: Array) -> void:
+	var texts: Dictionary = loc.texts(code)
+	var topics: Dictionary = (load("res://scripts/core/game_data.gd")).table("talks")
+	var longest := "person.student"
+	for key: String in texts:
+		if key.get_slice(".", 0) in ["person", "group"] and texts[key].length() > texts[longest].length():
+			longest = key
+	var nothing := func(_i: int = 0) -> void: pass
+	for id: String in topics:
+		var replies: Array = topics[id].get("replies", ["kind", "joke", "gruff"])
+		gm.choice = {}
+		gm.offer({"kind": "talk", "title": tr("talk_title.troll").format({"name": tr(longest)}), "seconds": 9.0, "icons": replies, "options": replies.map(func(r: String) -> String: return tr("talk.%s.%s" % [id, r])), "pick": nothing, "ignored": nothing})
+		await process_frame
+		if chat.panel.size.x > 656.0 or chat.panel.size.y > 142.0:
+			too_big.append("replies of %s %s" % [id, chat.panel.size])
+	gm.choice = {}
+	gm.choice_changed.emit()
+	for key: String in texts:
+		if key.get_slice(".", 0) in ["talk", "chef"]:
+			for line: String in texts[key].split("~"): # jokes and songs come in two parts
+				gm.said.emit(null, line, 9.0)
+				var bubble: Control = chat.bubbles["chef"]["box"]
+				bubble.visible = true
+				await process_frame
+				if bubble.size.x > 364.0 or bubble.size.y > 92.0:
+					too_big.append("%s %s" % [key, bubble.size])
+	gm.said.emit(null, "", 0.0)
 
 func set_upgrades(gm: Node, owned: bool) -> void:
 	gm.grill_capacity = 4 if owned else 3
