@@ -46,12 +46,20 @@ func run() -> void:
 	gm.continue_game()
 	check("continuing resumes at that part", gm.day_part == 2 and gm.time_elapsed == 2 * gm.PART_SECONDS and gm.money == 321.5)
 	check("and keeps the day's numbers", gm.daily_served_count == 5 and gm.daily_earnings == 77.0)
+	for id: String in ["sunny_festival", "cozy_rain", "wholesale_discount"]:
+		gm.current_modifier = gm.event(id)
+		saves.save_game(gm.get_current_save_dict())
+		var kept := true
+		for i in 8: # a new roll would differ sooner or later
+			gm.continue_game()
+			kept = kept and gm.current_modifier["id"] == id
+		check("the event lasts all day: " + id, kept)
 	check("day length is 24 minutes", gm.day_duration == 24.0 * 60.0)
 
 	# Matching
 	var customer := Node.new()
 	gm.tickets.clear()
-	gm.current_modifier = {"id": "sunny_festival", "tip_bonus": 0.0, "bun_bonus": 0.0}
+	gm.current_modifier = {"id": "sunny_festival", "tip_bonus": 0.0}
 	gm.has_ergonomic_dispensers = false
 	var a: Dictionary = gm.open_ticket(customer, 0, [{"bun": "classic", "sauces": ["mustard"], "garnishes": []}], 1.0)
 	var b: Dictionary = gm.open_ticket(customer, 1, [{"bun": "classic", "sauces": ["ketchup"], "garnishes": ["pickles"]}], 1.0)
@@ -68,13 +76,26 @@ func run() -> void:
 	check("then closes", gm.tickets == [a])
 	result = gm.deliver_sandwich(build(["ketchup"], [], "classic", 0.6))
 	check("wrong and underdone still sells, for less", result["ok"] and result["paid"] < 10.0 and result["quality"] == "underdone", result)
+
+	# Toasted buns on a rainy day
+	gm.tickets.clear()
+	gm.current_modifier = {"id": "cozy_rain", "toast_bonus": 3.0}
+	for i in 2:
+		gm.open_ticket(customer, i, [{"bun": "classic", "sauces": ["mustard"], "garnishes": [], "toasted": true}], 1.0)
+	result = gm.deliver_sandwich(build(["mustard"], []).merged({"toasted": true}))
+	check("a toasted bun earns $3 more", is_equal_approx(result["paid"], 15.0 * 1.5), result["paid"])
+	result = gm.deliver_sandwich(build(["mustard"], []))
+	check("an untoasted one still sells", result["ok"] and is_equal_approx(result["paid"], 12.0 * 1.5 * 0.9), result["paid"])
+	gm.current_modifier = {"id": "sunny_festival", "tip_bonus": 0.0}
 	check("nobody waiting: nothing sold", not gm.deliver_sandwich(build([], []))["ok"])
 
 	# End of the day
+	gm.is_day_active = true
 	gm.time_elapsed = gm.day_duration - 0.01
 	gm.day_part = 3
 	gm._process(0.02)
 	check("day ends at 23:00", gm.current_state == gm.GameState.DAY_SUMMARY and gm.current_day == 10)
+	check("the next event is not in the save", saves.load_game()["today"]["event"] == "")
 	gm.continue_game()
 	check("next day starts fresh", gm.current_day == 10 and gm.day_part == 0 and gm.daily_served_count == 0)
 	customer.free()

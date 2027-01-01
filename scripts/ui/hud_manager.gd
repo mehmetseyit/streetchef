@@ -207,6 +207,8 @@ func _refresh_tickets() -> void:
 				var recipe := Loc.list("ingredient", item["sauces"] + item["garnishes"], " + ")
 				if item["bun"] != "classic":
 					recipe = "%s: %s" % [tr("bun." + item["bun"]), recipe]
+				if item.get("toasted", false):
+					recipe = tr("ticket.toasted").format({"recipe": recipe})
 				orders[recipe] = orders.get(recipe, 0) + 1
 		var lines: Array[String] = []
 		var room := TICKET_LINES if orders.keys().reduce(func(sum: int, r: String) -> int: return sum + ceili(float(r.length()) / TICKET_LETTERS), 0) <= TICKET_LINES else TICKET_LINES - 1
@@ -268,6 +270,8 @@ func _update_bun_rows(buns: Array, max_buns: int) -> void:
 			continue
 		var bun: Dictionary = buns[i]
 		var parts: Array[String] = [tr("bun." + String(bun["type"]))]
+		if bun["toasted"]:
+			parts.append(tr("bun.toasted"))
 		if not bun["has_sausage"]:
 			parts.append(tr("buns.no_sausage"))
 		if not bun["extras"].is_empty():

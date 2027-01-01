@@ -14,6 +14,15 @@ static func material(mat_name: String) -> Material:
 		_materials[mat_name] = load(MATERIAL_PATH % mat_name)
 	return _materials[mat_name]
 
+## A shared material in another colour; everything of that colour shares the copy, too.
+static func tinted(mat_name: String, color: Color) -> Material:
+	var key := mat_name + color.to_html()
+	if not _materials.has(key):
+		var copy: BaseMaterial3D = material(mat_name).duplicate()
+		copy.albedo_color = color
+		_materials[key] = copy
+	return _materials[key]
+
 ## Whole model file as a node tree.
 static func instantiate(model: String) -> Node3D:
 	var root := (load(MODEL_PATH % model) as PackedScene).instantiate() as Node3D

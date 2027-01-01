@@ -14,6 +14,9 @@ const BUN_TRAY_POS := Vector3(0.58, COUNTER_Y, 0.02)
 const SAUSAGE_PACK_POS := Vector3(-0.62, COUNTER_Y, -0.37)
 const PICKLE_POS := Vector3(0.80, COUNTER_Y, 0.225)
 const ONION_POS := Vector3(0.80, COUNTER_Y, -0.02)
+const WARMER_POS := Vector3(0.50, COUNTER_Y, -0.267)
+const WARMER_TOP := 0.108 ## a bun resting on it
+const TOAST_SECONDS := 2.5
 const PLATE_POS := Vector3(0.0, 1.084, 0.42)
 const BOTTLE_POS := {
 	"ketchup": Vector3(0.56, COUNTER_Y, 0.36),
@@ -26,6 +29,7 @@ signal cooking_state_updated(state: Dictionary)
 signal hover_changed(caption: String, screen_pos: Vector2) # empty caption = nothing hovered
 
 const MAX_BUN_SLOTS: int = 3
+const TOASTED := Color(0.80, 0.62, 0.46) ## tint of a toasted bun
 const STATION_FOV := 62.0 # vertical, at 16:9
 
 @onready var station_camera: Camera3D = $StationCamera
@@ -58,6 +62,7 @@ var bread_basket_node: Node3D = null
 var sausage_pack_node: Node3D = null
 var pickle_bowl_node: Node3D = null
 var onion_bowl_node: Node3D = null
+var warmer_node: Node3D = null ## only on the counter when customers ask for toasted buns
 var bottle_nodes: Dictionary = {}
 
 # First-Person Chef Forearms, Hands & Slotted Spatula
@@ -97,6 +102,7 @@ func _ready() -> void:
 	GameManager.state_changed.connect(_on_game_state_changed)
 	GameManager.tickets_changed.connect(_emit_state)
 	GameManager.day_started.connect(func(_day: int, _modifier: Dictionary) -> void: reset_station())
+	GameManager.day_started.connect(func(_day: int, modifier: Dictionary) -> void: warmer_node.visible = modifier.has("toast_bonus"))
 	_on_game_state_changed(GameManager.current_state)
 
 func _fit_camera_to_screen() -> void:
@@ -129,6 +135,9 @@ func _build_spacious_countertop_layout() -> void:
 	sausage_pack_node = ModelLibrary.prop(self, "kitchen", "SausagePack", SAUSAGE_PACK_POS, Vector3(0.0, 196.0, 0.0))
 	pickle_bowl_node = ModelLibrary.prop(self, "kitchen", "PicklePan", PICKLE_POS)
 	onion_bowl_node = ModelLibrary.prop(self, "kitchen", "OnionPan", ONION_POS)
+	warmer_node = ModelLibrary.prop(self, "events", "Warmer", WARMER_POS, Vector3(0.0, 180.0, 0.0))
+	warmer_node.scale = Vector3.ONE * 0.86
+	warmer_node.visible = false
 	for sauce_id in BOTTLE_POS:
 		bottle_nodes[sauce_id] = ModelLibrary.prop(self, "kitchen", "Bottle_" + sauce_id, BOTTLE_POS[sauce_id])
 
@@ -176,6 +185,8 @@ func _create_hotdog_slot_rig(parent: Node3D, pos: Vector3, slot_scale: Vector3, 
 		"pickles_rig": toppings["Pickles"],
 		"onions_rig": toppings["Onions"],
 		"has_bun": false,
+		"toasted": false,
+		"toasting": 0.0, # seconds left on the warmer
 		"bun_type": "classic",
 		"sausage_doneness": -1.0,
 		"protein_type": "beef_frank",
@@ -225,6 +236,7 @@ func clear_served_plate() -> void:
 func _on_game_state_changed(new_state: GameManager.GameState) -> void:
 	if new_state == GameManager.GameState.MAIN_MENU:
 		prompt_label.visible = false
+		warmer_node.visible = false
 		hover_changed.emit("", Vector2.ZERO)
 		if not active_bun_selector.is_empty():
 			active_bun_selector["root"].visible = false
@@ -354,6 +366,10 @@ func _update_selected_bun_visual() -> void:
 		else:
 			slot["root"].position = base_p
 			slot["root"].scale = Vector3(0.80, 0.82, 0.72)
+		slot["root"].rotation_degrees.y = 90.0
+		if slot["toasting"] > 0.0:
+			slot["root"].position = WARMER_POS + Vector3(0.0, WARMER_TOP, 0.0) - bun_slot.position
+			slot["root"].rotation_degrees.y = 0.0
 			
 	if not active_bun_selector.is_empty():
 		if is_active and selected_bun_index >= 0 and selected_bun_index < bun_slots.size() and bun_slots[selected_bun_index]["has_bun"]:
@@ -406,7 +422,7 @@ func _get_dynamic_candidates() -> Array[Dictionary]:
 	for i in range(bun_slots.size()):
 		if bun_slots[i]["has_bun"]:
 			var b_node: Node3D = bun_slots[i]["root"]
-			var b_local: Vector3 = bun_slot.position + (bun_slots[i]["base_pos"] as Vector3)
+			var b_local: Vector3 = bun_slot.position + (b_node.position if bun_slots[i]["toasting"] > 0.0 else bun_slots[i]["base_pos"] as Vector3)
 			var is_sel := (i == selected_bun_index)
 			var lbl := tr("hover.bun_selected" if is_sel else "hover.bun_select").format({"number": i + 1})
 			list.append({
@@ -416,6 +432,12 @@ func _get_dynamic_candidates() -> Array[Dictionary]:
 				"node": b_node,
 				"label": lbl
 			})
+	if warmer_node.visible and _toasting_index() == -1:
+		list.append({
+			"type": "warmer",
+			"pos": WARMER_POS + Vector3(0.0, 0.06, 0.0), "node": warmer_node,
+			"label": tr("hover.warmer")
+		})
 	# 5. Squeeze Bottles on the Counter (Left: Ketchup & Mustard | Right: Mayo & BBQ)
 	list.append({
 		"type": "sauce", "sauce_id": "ketchup",
@@ -499,6 +521,9 @@ func _execute_hovered_action(act: Dictionary) -> void:
 			_animate_hand_to(true, p)
 			var g_idx: int = int(act.get("index", 0))
 			_transfer_specific_grill_sausage(g_idx)
+		"warmer":
+			_animate_hand_to(false, p)
+			ui_toast_bun()
 		"select_bun":
 			_animate_hand_to(false, p)
 			var b_idx: int = int(act.get("index", 0))
@@ -567,6 +592,7 @@ func _process(delta: float) -> void:
 				slot["chime_played"] = true
 				AudioManager.play_golden_chime()
 				
+	_toast(delta)
 	anim_time += delta
 	if GameManager.current_state != GameManager.GameState.MAIN_MENU:
 		if steam_particles:
@@ -606,6 +632,7 @@ func _refresh_slot_visuals(slot: Dictionary) -> void:
 	var has_b: bool = bool(slot["has_bun"])
 	var b_type: String = String(slot["bun_type"])
 	slot["bun_rig"]["root"].visible = has_b
+	slot["bun_rig"]["root"].material_override = ModelLibrary.tinted("Gloss", TOASTED) if slot["toasted"] else null
 	if has_b:
 		slot["bun_rig"]["seeds_root"].visible = (b_type == "sesame")
 	
@@ -626,6 +653,8 @@ func _refresh_slot_visuals(slot: Dictionary) -> void:
 func _copy_slot_state(src: Dictionary, dst: Dictionary) -> void:
 	dst["has_bun"] = src["has_bun"]
 	dst["bun_type"] = src["bun_type"]
+	dst["toasted"] = src["toasted"]
+	dst["toasting"] = src["toasting"]
 	dst["sausage_doneness"] = src["sausage_doneness"]
 	dst["protein_type"] = src["protein_type"]
 	dst["sauces"] = (src["sauces"] as Array).duplicate()
@@ -636,6 +665,8 @@ func _clear_single_slot(slot: Dictionary) -> void:
 	if slot.is_empty():
 		return
 	slot["has_bun"] = false
+	slot["toasted"] = false
+	slot["toasting"] = 0.0
 	slot["bun_type"] = "classic"
 	slot["sausage_doneness"] = -1.0
 	slot["protein_type"] = "beef_frank"
@@ -679,6 +710,39 @@ func ui_take_bun(type: String = "classic") -> void:
 	_cycle_selected_bun()
 	status_feedback_msg = tr("feedback.board_full").format({"number": selected_bun_index + 1})
 	_emit_state()
+
+func _toasting_index() -> int:
+	return bun_slots.find_custom(func(slot: Dictionary) -> bool: return slot["toasting"] > 0.0)
+
+## Warms the selected bun, or else the first one that has not been toasted. It cannot burn.
+func ui_toast_bun() -> void:
+	status_feedback_msg = ""
+	_ensure_valid_selected_bun()
+	if _toasting_index() != -1:
+		return
+	var order: Array = [selected_bun_index] + range(bun_slots.size())
+	for i: int in order:
+		if i != -1 and bun_slots[i]["has_bun"] and not bun_slots[i]["toasted"]:
+			bun_slots[i]["toasting"] = TOAST_SECONDS
+			selected_bun_index = i
+			_update_selected_bun_visual()
+			AudioManager.play_bun_open()
+			_emit_state()
+			return
+	status_feedback_msg = tr("feedback.no_bun" if selected_bun_index == -1 else "feedback.bun_toasted")
+	_emit_state()
+
+func _toast(delta: float) -> void:
+	var i := _toasting_index()
+	if i == -1 or GameManager.current_state == GameManager.GameState.PAUSED:
+		return
+	bun_slots[i]["toasting"] = maxf(0.0, bun_slots[i]["toasting"] - delta)
+	if bun_slots[i]["toasting"] == 0.0:
+		bun_slots[i]["toasted"] = true
+		_refresh_slot_visuals(bun_slots[i])
+		_update_selected_bun_visual()
+		AudioManager.play_golden_chime()
+		_emit_state()
 
 func _transfer_specific_grill_sausage(g_idx: int) -> void:
 	if g_idx < 0 or g_idx >= grill_slots.size() or not grill_slots[g_idx]["active"]:
@@ -809,6 +873,10 @@ func ui_serve_order() -> void:
 		return
 	
 	var served_slot: Dictionary = bun_slots[serve_idx]
+	if served_slot["toasting"] > 0.0:
+		status_feedback_msg = tr("feedback.bun_toasting")
+		_emit_state()
+		return
 	_copy_slot_state(served_slot, served_plate_slot)
 	
 	GameManager.deliver_sandwich(_build_of(served_slot))
@@ -827,6 +895,7 @@ func ui_serve_order() -> void:
 func _build_of(slot: Dictionary) -> Dictionary:
 	return {
 		"bun_type": slot["bun_type"],
+		"toasted": slot["toasted"],
 		"protein_type": slot["protein_type"],
 		"sausage_doneness": slot["sausage_doneness"],
 		"sauces": slot["sauces"].duplicate(),
@@ -870,6 +939,7 @@ func _emit_state() -> void:
 			buns.append({
 				"slot": i,
 				"type": b["bun_type"],
+				"toasted": b["toasted"],
 				"has_sausage": float(b["sausage_doneness"]) >= 0.0,
 				"extras": b["sauces"] + b["garnishes"],
 				"selected": i == selected_bun_index

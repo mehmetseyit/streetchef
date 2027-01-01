@@ -1,5 +1,5 @@
 extends RefCounted
-## Read-only game content from data/*.json (people, later food, dialogue and events).
+## Read-only game content from data/*.json (people, daily events, later food and dialogue).
 
 static var _files: Dictionary = {}
 

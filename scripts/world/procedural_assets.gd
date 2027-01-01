@@ -42,11 +42,17 @@ static func _count_badge(count: int) -> String:
 
 ## Speech bubble showing the ordered hot dog. Drawn as SVG and rasterised natively, then cached
 ## per recipe, so a new customer no longer stalls the frame.
-static func create_customer_speech_bubble_material(sauces: Array = ["mustard"], garnishes: Array = [], bun: String = "classic", count: int = 1) -> StandardMaterial3D:
-	var key := "%s|%s|%s|%d" % [sauces, garnishes, bun, count]
+static func create_customer_speech_bubble_material(sauces: Array = ["mustard"], garnishes: Array = [], bun: String = "classic", count: int = 1, toasted: bool = false) -> StandardMaterial3D:
+	var key := "%s|%s|%s|%d|%s" % [sauces, garnishes, bun, count, toasted]
 	if _bubble_cache.has(key):
 		return _bubble_cache[key]
 	var top := ""
+	var warmth := ""
+	var crust := ["#F2A24E", "#DE8634"]
+	if toasted: # a browner bun with steam rising from it
+		crust = ["#C9742C", "#A9561C"]
+		for x in [92, 128, 164]:
+			warmth += '<path d="M%d 66 c-9 -9 9 -14 0 -24" fill="none" stroke="#E0763A" stroke-width="6" stroke-linecap="round"/>' % x
 	if bun == "sesame":
 		for x in [-48, -32, -16, 0, 16, 32, 48]:
 			top += '<ellipse cx="%d" cy="%d" rx="4" ry="2.4" fill="#FFF3D6"/>' % [x, -21 if x % 32 else -18]
@@ -63,11 +69,11 @@ static func create_customer_speech_bubble_material(sauces: Array = ["mustard"], 
 <path d="M58 18 H198 A38 38 0 0 1 236 56 V168 A38 38 0 0 1 198 206 H108 L58 236 L64 206 H58 A38 38 0 0 1 20 168 V56 A38 38 0 0 1 58 18 Z" fill="#FFF8EE" stroke="#E0CDB8" stroke-width="5"/>
 <g transform="translate(128 112) rotate(-24) scale(1.18)">
 <rect x="-66" y="-30" width="132" height="60" rx="29" fill="#4A2511"/>
-<rect x="-62" y="-26" width="124" height="30" rx="15" fill="#F2A24E"/>
-<rect x="-62" y="-3" width="124" height="29" rx="14" fill="#DE8634"/>
+<rect x="-62" y="-26" width="124" height="30" rx="15" fill="%s"/>
+<rect x="-62" y="-3" width="124" height="29" rx="14" fill="%s"/>
 <rect x="-73" y="-15" width="146" height="29" rx="14.5" fill="#4A2511"/>
 <rect x="-70" y="-12" width="140" height="23" rx="11.5" fill="#C94A29"/>
-%s</g>%s</svg>""" % [top, _count_badge(count)]
+%s</g>%s%s</svg>""" % [crust[0], crust[1], top, warmth, _count_badge(count)]
 	var img := Image.new()
 	img.load_svg_from_string(svg, 1.0)
 	img.generate_mipmaps()

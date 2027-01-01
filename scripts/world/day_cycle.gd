@@ -20,6 +20,7 @@ const KEYS := [
 var sun: DirectionalLight3D
 var environment: Environment
 var darkness: float = 0.0
+var overcast: float = 0.0  ## 1 = grey, soft light under rain clouds; lamps and windows glow a little
 var _sky: ProceduralSkyMaterial
 var _lamps: Array[OmniLight3D] = []
 var _windows: StandardMaterial3D
@@ -64,6 +65,16 @@ func _process(delta: float) -> void:
 		_countdown = STEP_SECONDS
 		apply(MENU_HOUR if GameManager.current_state == GameManager.GameState.MAIN_MENU else GameManager.clock_hours())
 
+## Call after changing the weather.
+func refresh() -> void:
+	_countdown = 0.0
+	_process(0.0)
+
+## Greyer and a little darker, more so the heavier the clouds.
+func _clouded(color: Color) -> Color:
+	var grey := color.get_luminance() * 0.80
+	return color.lerp(Color(grey * 0.95, grey, grey * 1.07), 0.85 * overcast)
+
 func apply(hour: float) -> void:
 	var i := 0
 	while i < KEYS.size() - 2 and hour > KEYS[i + 1][0]:
@@ -74,14 +85,19 @@ func apply(hour: float) -> void:
 	var mixed := func(k: int) -> float: return lerpf(a[k], b[k], t)
 	var tint := func(k: int) -> Color: return Color(String(a[k])).lerp(Color(String(b[k])), t)
 	sun.rotation_degrees = Vector3(-mixed.call(1), mixed.call(2), 0.0)
-	sun.light_color = tint.call(3)
-	sun.light_energy = mixed.call(4)
-	_sky.sky_top_color = tint.call(5)
-	_sky.sky_horizon_color = tint.call(6)
-	_sky.ground_horizon_color = tint.call(6)
-	environment.ambient_light_color = tint.call(7)
-	environment.ambient_light_energy = mixed.call(8)
-	darkness = mixed.call(9)
+	sun.light_color = _clouded(tint.call(3))
+	sun.light_energy = mixed.call(4) * lerpf(1.0, 0.35, overcast)
+	sun.shadow_opacity = lerpf(1.0, 0.55, overcast)
+	_sky.sky_top_color = _clouded(tint.call(5))
+	_sky.sky_horizon_color = _clouded(tint.call(6))
+	_sky.ground_horizon_color = _sky.sky_horizon_color
+	environment.ambient_light_color = tint.call(7).lerp(Color("#DCE4EE"), 0.8 * overcast)
+	environment.ambient_light_energy = mixed.call(8) * lerpf(1.0, 0.86, overcast)
+	environment.fog_enabled = overcast > 0.0
+	environment.fog_density = 0.004 * overcast
+	environment.fog_light_color = _sky.sky_horizon_color
+	environment.fog_sky_affect = 0.0
+	darkness = maxf(mixed.call(9), 0.40 * overcast)
 	_windows.emission_energy_multiplier = darkness * 0.75
 	_glow.set_shader_parameter("energy", lerpf(1.5, 2.6, darkness))
 	for lamp in _lamps:

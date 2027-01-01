@@ -157,7 +157,7 @@ func show_order(items: Array) -> void:
 		add_child(_label)
 	var waiting := items.filter(func(i: Dictionary) -> bool: return not i["done"])
 	var item: Dictionary = waiting[0]
-	_bubble.material_override = ProceduralAssets.create_customer_speech_bubble_material(item["sauces"], item["garnishes"], item["bun"], waiting.size())
+	_bubble.material_override = ProceduralAssets.create_customer_speech_bubble_material(item["sauces"], item["garnishes"], item["bun"], waiting.size(), item.get("toasted", false))
 	_bubble.visible = true
 	_label.position = Vector3(0.31, 1.81, 0.27)
 	_label.modulate = SLOT_COLORS[party.slot]

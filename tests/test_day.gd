@@ -1,5 +1,5 @@
 extends SceneTree
-## Plays one part of the day (PART=0..3) with a simple chef who fills orders, and watches the street.
+## Plays one part of the day (PART=0..3, EVENT=an id of data/events.json) with a simple chef who fills orders, and watches the street.
 ## Run headless with --fixed-fps so six minutes pass in seconds.
 
 var fails := 0
@@ -33,13 +33,19 @@ func run() -> void:
 	var saves = root.get_node("SaveSystem")
 	var data: Dictionary = saves.get_default_data()
 	data["today"]["part"] = part
+	var event := OS.get_environment("EVENT")
+	data["today"]["event"] = event if event else "wholesale_discount"
 	saves.save_game(data)
 	gm.continue_game()
 	var crowd = current_scene.get_node("Crowd")
 	var station = current_scene.get_node("CookingStation")
 	station.interact(current_scene.get_node("Player"))
+	var rain: bool = gm.current_modifier.get("rain", false)
+	var umbrellas := 0
+	var untoasted := 0
 	await process_frame
 
+	var people: Dictionary = (load("res://scripts/core/game_data.gd")).table("people")
 	var last_position := {}
 	var still_for := {}
 	var longest_stuck := 0.0
@@ -74,12 +80,13 @@ func run() -> void:
 		for ticket in gm.tickets:
 			if not opened.has(ticket["id"]):
 				opened[ticket["id"]] = time
+				untoasted += ticket["items"].filter(func(i: Dictionary) -> bool: return i["toasted"] != rain).size()
 		next_serve -= delta
 		if next_serve <= 0.0 and not gm.tickets.is_empty():
 			var ticket: Dictionary = gm.tickets[0]
 			var item: Dictionary = ticket["items"].filter(func(i: Dictionary) -> bool: return not i["done"])[0]
 			waits.append(time - opened[ticket["id"]])
-			paid += gm.deliver_sandwich({"bun_type": item["bun"], "protein_type": "beef_frank", "sausage_doneness": 1.0, "sauces": item["sauces"], "garnishes": item["garnishes"]})["paid"]
+			paid += gm.deliver_sandwich({"bun_type": item["bun"], "protein_type": "beef_frank", "sausage_doneness": 1.0, "sauces": item["sauces"], "garnishes": item["garnishes"], "toasted": item["toasted"]})["paid"]
 			next_serve = 9.0
 		for party in crowd.counter:
 			if party and party.state in ["order", "served"] and not party.leader().is_walking():
@@ -99,6 +106,8 @@ func run() -> void:
 				seen["talking"] += 1
 			if p.seat_height > 0.0:
 				seen["sitting"] += 1
+			if p.rig.has_umbrella() and p.rig.umbrella_up:
+				umbrellas += 1
 			if p.rig.gesture:
 				seen["gestures"][p.rig.gesture] = true
 			if p.party.state in ["settle", "eat"]:
@@ -126,7 +135,7 @@ func run() -> void:
 				var q = crowd.people[j]
 				if not p.indoors and not q.indoors and at.distance_to(q.position) < 0.36:
 					close_time += delta
-	check("customers keep coming", gm.daily_served_count >= [12, 25, 18, 20][part], "%d served, $%.0f, longest line %d" % [gm.daily_served_count, paid, worst_queue])
+	check("customers keep coming", gm.daily_served_count >= [12, 25, 18, 20][part] * (0.85 if rain else 1.0), "%d served, $%.0f, longest line %d" % [gm.daily_served_count, paid, worst_queue])
 	waits.sort()
 	print("INFO|wait after ordering: middle %.0f s, longest %.0f s" % [waits[waits.size() / 2], waits[-1]])
 	check("nobody gets stuck", longest_stuck < 6.0, "%.1f s, %s" % [longest_stuck, stuck_where])
@@ -138,7 +147,21 @@ func run() -> void:
 	check("a mix of people", archetypes.size() >= 5, archetypes.keys())
 	check("the street does not fill up", most < 64, most)
 	check("groups come too", kinds.size() >= 5, kinds.keys())
-	check("people eat, sit and talk", seen["eating"] > 0 and seen["sitting"] > 0 and seen["talking"] > 0 and seen["gestures"].size() >= 3, seen["gestures"].keys())
+	check("people sit down unless it rains", (seen["sitting"] > 0) != rain)
+	check("umbrellas go up only in the rain", (umbrellas > 0) == rain, "%.0f open on average" % (umbrellas / (time * 20.0)))
+	check("rainy orders ask for toasted buns, others do not", untoasted == 0)
+	if event == "sunny_festival":
+		# Tourists per minute compared with an ordinary day, from the same weights the crowd uses
+		var sums := [0.0, 0.0, 0.0]
+		for id: String in people:
+			var weight: float = people[id]["when"][part] * float(people[id].get("group_only", 1.0))
+			sums[0] += weight
+			sums[1] += weight * crowd._interest(id)
+			if id == "tourist" or people[id].get("tags", []).has("tourist"):
+				sums[2] += weight
+		var more: float = 1.5 * gm.current_modifier["crowd"] * sums[0] / sums[1]
+		check("half as many tourists again", absf(more - 1.5) < 0.1, "x%.2f, normally %.0f%% of the people" % [more, 100.0 * sums[2] / sums[0]])
+	check("people eat and talk", seen["eating"] > 0 and seen["talking"] > 0 and seen["gestures"].size() >= 3, seen["gestures"].keys())
 	check("customers face the chef", turned_away.is_empty(), turned_away.keys())
 	check("everybody finishes their food", slowest < 75.0, "longest meal %.0f s" % slowest)
 	print("RESULT|fails=%d" % fails)

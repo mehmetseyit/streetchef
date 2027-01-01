@@ -24,6 +24,7 @@ const EAT_HERE := 0.8                       ## the rest take their food along
 const COBBLES := Rect2(-4.8, 3.4, 10.8, 9.0)
 const TABLE_ROOM := 1.2                     ## passers-by keep this far from the middle of a table
 const DOOR_SECONDS := 0.9                   ## between two people using the same door
+const SHELTER := 1.0                         ## umbrellas are closed this close to a shop front
 const TOGETHER_UNTIL := 2.4                 ## metres before the goal where friends part to their own places
 
 var people: Array = []
@@ -37,6 +38,7 @@ var steering: RefCounted = Steering.new(self)
 var clock: float = 0.0
 var door_free_at: Dictionary = {}
 var next_arrival: float = 0.0
+var shelters: Array = Places.DOORS.map(func(d: Dictionary) -> Vector3: return d["outside"]) + Places.SIGHTS.map(func(s: Array) -> Vector3: return s[0])
 
 func _ready() -> void:
 	GameManager.item_served.connect(_on_item_served)
@@ -93,7 +95,7 @@ func restart() -> void:
 		spot["busy"] = false
 	next_arrival = 25.0 if GameManager.total_customers_served == 0 else 5.0 # a new player meets one customer first
 	door_free_at.clear()
-	while people.size() < STROLLERS[GameManager.day_part]:
+	while people.size() < _strollers_wanted():
 		var party := _new_party()
 		var start := _free_place(Vector3(0.5, 0, 8.0), 9.0)
 		for i in party.size():
@@ -124,11 +126,24 @@ func _on_state_changed(state: GameManager.GameState) -> void:
 			p.arrive()
 
 # --- who comes ------------------------------------------------------------------------------
+## The day's event changes how many people are out...
+func _strollers_wanted() -> int:
+	return roundi(STROLLERS[GameManager.day_part] * float(GameManager.street_event().get("crowd", 1.0)))
+
+## ...and who feels like coming: a factor for a person type or group.
+func _interest(id: String) -> float:
+	var factor := 1.0
+	var wishes: Dictionary = GameManager.street_event().get("interest", {})
+	for who: String in wishes:
+		if who == id or GameData.table("people").get(id, {}).get("tags", []).has(who):
+			factor *= float(wishes[who])
+	return factor
+
 func _pick_archetype() -> String:
 	var weights := {}
 	for id: String in GameData.table("people"):
 		var info: Dictionary = GameData.table("people")[id]
-		weights[id] = float(info["when"][GameManager.day_part]) * float(info.get("group_only", 1.0))
+		weights[id] = float(info["when"][GameManager.day_part]) * float(info.get("group_only", 1.0)) * _interest(id)
 	return GameData.weighted(weights)
 
 func _pick_door() -> Dictionary:
@@ -146,7 +161,7 @@ func _new_party(id: String = "") -> RefCounted:
 	if id.is_empty() and randf() > SOLO_SHARE[GameManager.day_part]:
 		var weights := {}
 		for g: String in groups:
-			weights[g] = groups[g]["when"][GameManager.day_part]
+			weights[g] = float(groups[g]["when"][GameManager.day_part]) * _interest(g)
 		id = GameData.weighted(weights)
 	if groups.has(id):
 		party.kind = id
@@ -176,11 +191,23 @@ func _new_party(id: String = "") -> RefCounted:
 		party.members.append(p)
 		party.food.append([])
 		people.append(p)
+	_hand_out_umbrellas(party)
 	var pace: float = party.members.map(func(p: Node3D) -> float: return p.speed).min()
 	for p in party.members:
 		p.speed = pace * (1.0 - 0.05 * (party.size() - 1)) # the bigger the group, the slower
 	parties.append(party)
 	return party
+
+## In the rain most people carry an umbrella; friends next to each other share one.
+func _hand_out_umbrellas(party: RefCounted) -> void:
+	if not GameManager.street_event().get("rain", false):
+		return
+	var shared := false
+	for p in party.members:
+		shared = not shared and randf() < float(p.info.get("umbrella", 0.85)) and p.rig.carry_umbrella()
+
+func _is_sheltered(at: Vector3) -> bool:
+	return shelters.any(func(place: Vector3) -> bool: return at.distance_squared_to(place) < SHELTER * SHELTER)
 
 func _new_strollers() -> RefCounted:
 	var party := _new_party()
@@ -197,7 +224,7 @@ func add_customer(id: String = "") -> void:
 	_advance_queue()
 
 func order_for(info: Dictionary) -> Dictionary:
-	var item := {"bun": "classic", "sauces": [], "garnishes": []}
+	var item := {"bun": "classic", "sauces": [], "garnishes": [], "toasted": GameManager.current_modifier.has("toast_bonus")}
 	var taste: Dictionary = GameData.table("tastes")[info["taste"]]
 	for id: String in taste:
 		if randf() > float(taste[id]):
@@ -305,7 +332,7 @@ func _next_errand(party: RefCounted) -> void:
 	party.errands.pop_back()
 	if randf() < 0.5: # have a rest or a chat instead of window-shopping
 		party.timer *= 2.2
-		if _take_spot(party, ["bench", "rim", "bistro"] if party.size() <= 3 and randf() < 0.75 else ["circle"]):
+		if _take_spot(party, _seats() if party.size() <= 3 and randf() < 0.75 else ["circle"]):
 			_send_to_spot(party, party.members)
 			return
 	var places := []
@@ -370,6 +397,10 @@ func _vanish(p: Node3D) -> void:
 	p.queue_free()
 
 # --- places to settle -----------------------------------------------------------------------
+## Nobody sits down on a wet bench.
+func _seats() -> Array:
+	return ["circle"] if GameManager.street_event().get("rain", false) else ["bench", "rim", "bistro"]
+
 func _take_spot(party: RefCounted, kinds: Array) -> bool:
 	var best := {}
 	var from: Vector3 = party.leader().position
@@ -391,7 +422,7 @@ func _free_spot(party: RefCounted) -> void:
 		party.spot = {}
 
 func _send_to_spot(party: RefCounted, who: Array) -> void:
-	if party.spot.is_empty() and not _take_spot(party, ["table"]) and not _take_spot(party, ["bench", "rim", "bistro", "circle"]):
+	if party.spot.is_empty() and not _take_spot(party, ["table"]) and not _take_spot(party, _seats() + ["circle"]):
 		# Everything is taken: make a ring of their own where there is room
 		party.spot = {"kind": "circle", "center": _free_place(Vector3(0.5, 0, 8.0), 8.0), "radius": 0.6, "seats": [], "room": 5, "busy": true}
 	var spot: Dictionary = party.spot
@@ -490,7 +521,7 @@ func _process(delta: float) -> void:
 	if GameManager.is_day_active:
 		next_arrival -= delta
 		if next_arrival <= 0.0:
-			next_arrival = ARRIVAL_SECONDS[GameManager.day_part] * randf_range(0.6, 1.4)
+			next_arrival = ARRIVAL_SECONDS[GameManager.day_part] * randf_range(0.6, 1.4) / float(GameManager.current_modifier.get("crowd", 1.0))
 			if queue.size() < QUEUE_LIMIT[GameManager.day_part]:
 				add_customer()
 	var strolling := 0
@@ -500,7 +531,7 @@ func _process(delta: float) -> void:
 		if not party.travellers.is_empty():
 			_part(party)
 		_update_party(party, delta)
-	if strolling < STROLLERS[GameManager.day_part] and randf() < delta * 0.8:
+	if strolling < _strollers_wanted() and randf() < delta * 0.8:
 		_next_errand(_new_strollers())
 	var camera := get_viewport().get_camera_3d()
 	var camera_position := camera.global_position if camera else Vector3.ZERO
@@ -512,6 +543,8 @@ func _process(delta: float) -> void:
 		if p.is_eating() and p.rig.is_ready():
 			p.eat(delta)
 		p.face_bubble_to(camera_position)
+		if p.rig.has_umbrella():
+			p.rig.umbrella_up = not p.indoors and not _is_sheltered(p.position)
 	social.update(delta)
 
 func _update_party(party: RefCounted, delta: float) -> void:

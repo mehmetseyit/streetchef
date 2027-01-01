@@ -4,10 +4,13 @@ extends Node3D
 ## lets the hands reach for things. Characters face +Z and every bone rests with an identity rotation.
 
 const Builder = preload("res://scripts/world/person_builder.gd")
+const ModelLibrary = preload("res://scripts/world/model_library.gd")
 const FINGERS := ["thumb", "index", "middle", "ring"]
 ## How far each finger is bent (thumb, index, middle, ring and little): 0 = straight, 1 = fist
 const HANDS := {"loose": [0.15, 0.22, 0.30, 0.36], "hold": [0.45, 0.52, 0.56, 0.60], "phone": [0.35, 0.30, 0.46, 0.55], "flat": [0.05, 0.04, 0.05, 0.08], "open": [0.0, 0.0, 0.04, 0.06],
-	"peace": [0.95, 0.0, 0.0, 1.0], "horns": [0.95, 0.0, 1.0, 0.0], "point": [0.8, 0.0, 0.95, 1.0], "thumb": [-0.25, 1.0, 1.0, 1.0], "fist": [0.8, 0.95, 1.0, 1.0], "heart": [0.3, 0.62, 0.72, 0.8]}
+	"peace": [0.95, 0.0, 0.0, 1.0], "horns": [0.95, 0.0, 1.0, 0.0], "point": [0.8, 0.0, 0.95, 1.0], "thumb": [-0.25, 1.0, 1.0, 1.0], "fist": [0.8, 0.95, 1.0, 1.0], "heart": [0.3, 0.62, 0.72, 0.8], "grip": [0.75, 0.80, 0.85, 0.90]}
+## Dark and bright cloths, as seen on a rainy street
+const UMBRELLAS := ["#23272E", "#23272E", "#2C3E63", "#7A2630", "#2F5D4A", "#D8412F", "#F0B93A", "#3F8FB5", "#E8DFCF", "#8A5AA8"]
 const PHONES := ["phone", "photo", "selfie", "stream"]
 
 var walking: bool = false
@@ -27,6 +30,7 @@ var look: Vector2 = Vector2.ZERO ## extra head turn (yaw, pitch)
 var walk_clip: String = "walk_neutral"
 var idle_clip: String = "idle_neutral"
 var talk_clips: Array = ["talk_a", "talk_b"]
+var umbrella_up: bool = false    ## only with carry_umbrella()
 var cheer: float = 0.0           ## how much they smile without a reason
 
 var _skel: Skeleton3D
@@ -59,6 +63,9 @@ var _grip: Array[float] = [0.0, 0.0]                       ## how much each hand
 var _hand_at: Array[Transform3D] = [Transform3D(), Transform3D()]
 var _held: MeshInstance3D = null
 var _carries_bag: bool = false                             ## the left hand is taken
+var _umbrella: MeshInstance3D = null                       ## open, above the head
+var _closed_umbrella: MeshInstance3D = null                ## hanging from the left hand
+var _up: float = 1.0                                       ## 0 = closed, 1 = open
 var _task: int = -1
 var _prepared: Dictionary = {}
 
@@ -167,9 +174,11 @@ func is_ready() -> bool:
 
 ## Height of the top of the head, for bubbles.
 func top() -> float:
-	return (_rest["crown"].y + _lift if not _rest.is_empty() else 1.72) * _height + 0.03
+	return (_rest["crown"].y + _lift if not _rest.is_empty() else 1.72) * _height + (0.40 if umbrella_up else 0.03)
 
 func start_gesture(what: String, seconds: float) -> void:
+	if umbrella_up and what in ["clap", "stretch", "flex"]: # takes two hands
+		what = "thumb"
 	if not what in PHONES:
 		_put_phone_away()
 	gesture = what
@@ -194,6 +203,26 @@ func hold(mesh: Mesh) -> void:
 		_held = MeshInstance3D.new()
 		_held.mesh = mesh
 		add_child(_held)
+
+## Takes an umbrella in the left hand; false if that hand is taken.
+func carry_umbrella() -> bool:
+	if _carries_bag:
+		return false
+	var color := Color(String(UMBRELLAS.pick_random()))
+	_umbrella = _umbrella_mesh("Umbrella", color)
+	_closed_umbrella = _umbrella_mesh("UmbrellaClosed", color)
+	return true
+
+func has_umbrella() -> bool:
+	return _umbrella != null
+
+func _umbrella_mesh(object: String, color: Color) -> MeshInstance3D:
+	var mi := ModelLibrary.prop(self, "events", object)
+	mi.visible = false
+	for i in mi.mesh.get_surface_count():
+		if mi.mesh.surface_get_material(i) == ModelLibrary.material("TintA"):
+			mi.set_surface_override_material(i, ModelLibrary.tinted("TintA", color))
+	return mi
 
 func shrink_held(left: float) -> void:
 	if _held:
@@ -284,6 +313,8 @@ func _animate(delta: float) -> void:
 	_move_face(delta)
 	_use_hands(delta)
 	_place_held()
+	if _umbrella:
+		_place_umbrella(delta)
 
 ## Turns a bone further: in its own directions, or (before) in those of its parent.
 func _add(bone: String, turn: Quaternion) -> void:
@@ -413,6 +444,8 @@ func _use_hands(delta: float) -> void:
 		var way := signf(far.x) if absf(far.x) > 0.05 else 1.0
 		if way > 0.0:
 			aim[0] = [Vector3(clampf(far.x, 0.2, 0.55) + 0.13, _rest["arm_L"].y - 0.05, far.z - 0.10), Vector3(0.75, -0.35, 0.55), Vector3(0.1, -0.5, 0.8), "loose"]
+	if umbrella_up: # this hand is busy, whatever the gesture
+		aim[0] = [chest + Vector3(0.145, -0.05, 0.09), Vector3(-0.30, 0.15, 1), Vector3(-1, 0, -0.25), "grip"]
 	if _carries_bag:
 		aim[0] = null
 	for side in 2:
@@ -430,7 +463,7 @@ func _use_hands(delta: float) -> void:
 				var t := 1.0 - exp(-delta * 11.0)
 				_hand[side] = _hand[side].lerp(goal, t)
 				_turned[side] = _turned[side].slerp(turned, t)
-		elif side == 0 and _carries_bag:
+		elif side == 0 and (_carries_bag or _umbrella):
 			shape = "hold"
 		_grip[side] = move_toward(_grip[side], 1.0 if wants else 0.0, delta * 2.8)
 		_bend_fingers(side, shape, delta)
@@ -513,6 +546,26 @@ func _frame(along: Vector3, hinge: Vector3) -> Basis:
 
 func _mix(bone: String, turn: Quaternion, amount: float) -> void:
 	_skel.set_bone_pose_rotation(_bone[bone], _skel.get_bone_pose_rotation(_bone[bone]).slerp(turn, amount))
+
+func _place_umbrella(delta: float) -> void:
+	_up = move_toward(_up, 1.0 if umbrella_up else 0.0, delta * 1.8)
+	_umbrella.visible = _up > 0.25 and _grip[0] > 0.3
+	_closed_umbrella.visible = not _umbrella.visible
+	var hand: Transform3D = _hand_at[0] if _grip[0] > 0.3 else _skel.get_bone_global_pose(_bone["hand_L"])
+	var inside: Vector3 = hand.origin + hand.basis * ((_rest["middle_L"] - _rest["hand_L"]) * 0.85 + _palm[0] * 0.030)
+	if _umbrella.visible: # the shaft runs through the hand to a point above the head
+		var above: Vector3 = Vector3(0.06 + 0.012 * sin(_clock * 1.1), _rest["crown"].y + _lift + 0.29, 0.06 + 0.012 * sin(_clock * 0.8))
+		if _sit > 0.0:
+			above += _skel.get_bone_pose_position(_bone["hips"]) - _rest["hips"]
+		var shaft: Vector3 = (above - inside).normalized()
+		var open := smoothstep(0.25, 1.0, _up)
+		_umbrella.transform = Transform3D(_frame_up(shaft).scaled_local(Vector3(lerpf(0.15, 1.0, open), 1.0, lerpf(0.15, 1.0, open))), above)
+	else:
+		_closed_umbrella.transform = Transform3D(Basis.IDENTITY, inside)
+
+func _frame_up(up: Vector3) -> Basis:
+	var side := up.cross(Vector3.BACK).normalized()
+	return Basis(side, up, side.cross(up))
 
 func _place_held() -> void:
 	if _held == null:

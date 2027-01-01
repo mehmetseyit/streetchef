@@ -68,6 +68,7 @@ func check_fit(loc: Node) -> void:
 	var hud = current_scene.get_node("HUD")
 	gm.start_new_game()
 	await process_frame
+	var events: Array = (load("res://scripts/core/game_data.gd")).table("events").keys()
 	var busy := Node3D.new()
 	busy.set_script(load("res://scripts/ai/person.gd"))
 	for code: String in loc.languages:
@@ -76,10 +77,10 @@ func check_fit(loc: Node) -> void:
 		for panel_name in ["MainMenuPanel", "PauseMenuPanel", "OptionsPanel", "DaySummaryPanel"]:
 			var panel: Control = hud.get_node(panel_name)
 			panel.visible = true
-			for modifier in gm.MODIFIERS:
+			for event: String in events:
 				for owned in [false, true]:
 					set_upgrades(gm, owned)
-					hud._on_day_ended({"day": 365, "event": modifier["id"], "customers_served": 240, "total_earned": 12345.67, "total_money": 123456.78})
+					hud._on_day_ended({"day": 365, "event": event, "customers_served": 240, "total_earned": 12345.67, "total_money": 123456.78})
 					await process_frame
 					var inside := panel.get_global_rect()
 					for child: Control in panel.find_children("*", "Control", true, false):
@@ -87,17 +88,17 @@ func check_fit(loc: Node) -> void:
 							too_big.append("%s/%s" % [panel_name, child.name])
 			panel.visible = false
 		hud.top_bar.visible = true
-		for modifier in gm.MODIFIERS:
+		for event: String in events:
 			for part in 4:
 				gm.day_part = part
 				hud._on_money_changed(123456.78)
-				hud._on_day_started(365, modifier)
+				hud._on_day_started(365, gm.event(event))
 				hud._on_time_updated(0.0, 0.0)
 				await process_frame
 				var end := 0.0
 				for pill: Control in hud.top_bar.get_children():
 					if pill.get_global_rect().position.x < end or pill.get_global_rect().end.x > 1280.0:
-						too_big.append("TopBar/%s (%s)" % [pill.name, modifier["id"]])
+						too_big.append("TopBar/%s (%s)" % [pill.name, event])
 					end = pill.get_global_rect().end.x
 		gm.day_part = 0
 		# Three customers who want everything
@@ -109,7 +110,7 @@ func check_fit(loc: Node) -> void:
 				longest = key
 		for wishes: Array in [
 			[
-				{"bun": "sesame", "sauces": ["mustard", "ketchup", "mayo", "bbq"], "garnishes": ["pickles", "caramelized_onion"], "done": false},
+				{"bun": "sesame", "sauces": ["mustard", "ketchup", "mayo", "bbq"], "garnishes": ["pickles", "caramelized_onion"], "toasted": true, "done": false},
 				{"bun": "classic", "sauces": ["mustard", "ketchup"], "garnishes": ["caramelized_onion"], "done": false},
 				{"bun": "sesame", "sauces": ["ketchup"], "garnishes": ["pickles"], "done": false},
 				{"bun": "classic", "sauces": ["ketchup", "mayo"], "garnishes": ["pickles"], "done": false}],
@@ -121,7 +122,11 @@ func check_fit(loc: Node) -> void:
 			[
 				{"bun": "classic", "sauces": ["mustard"], "garnishes": [], "done": false},
 				{"bun": "classic", "sauces": ["ketchup"], "garnishes": [], "done": false},
-				{"bun": "classic", "sauces": ["mayo"], "garnishes": [], "done": false}]]:
+				{"bun": "classic", "sauces": ["mayo"], "garnishes": [], "done": false}],
+			[
+				{"bun": "sesame", "sauces": ["mustard", "ketchup"], "garnishes": [], "toasted": true, "done": false},
+				{"bun": "classic", "sauces": ["mustard", "ketchup"], "garnishes": ["pickles"], "toasted": true, "done": false},
+				{"bun": "classic", "sauces": ["ketchup"], "garnishes": [], "toasted": true, "done": false}]]:
 			gm.tickets.clear()
 			for slot in 3:
 				gm.open_ticket(busy, slot, wishes, 1.0, longest)

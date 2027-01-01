@@ -1,5 +1,7 @@
 extends Node
 
+const GameData = preload("res://scripts/core/game_data.gd")
+
 enum GameState {
 	BOOT,
 	SPLASH,
@@ -62,14 +64,13 @@ var is_day_active: bool = false
 var daily_served_count: int = 0
 var daily_earnings: float = 0.0
 
-const MODIFIERS := [
-	{"id": "sunny_festival", "tip_bonus": 0.20, "bun_bonus": 0.0, "shop_discount": 0.0},
-	{"id": "cozy_rain", "tip_bonus": 0.15, "bun_bonus": 3.0, "shop_discount": 0.0},
-	{"id": "wholesale_discount", "tip_bonus": 0.05, "bun_bonus": 0.0, "shop_discount": 0.25}
-]
-var current_modifier: Dictionary = MODIFIERS[0]
+## Today's event: a row of data/events.json with its id. It lasts all day, also after loading a save.
+## tip_bonus, shop_discount, toast_bonus: money; crowd: how many people are out; interest: who comes more
+## or less often (a person type, a tag or a group); rain: weather; shows: decorations in events.glb
+var current_modifier: Dictionary = {}
+var _saved_event: String = ""
 
-## Open orders, oldest first: {id, slot, person, title (text key), items: [{bun, sauces, garnishes, done}], tip}
+## Open orders, oldest first: {id, slot, person, title (text key), items: [{bun, sauces, garnishes, toasted, done}], tip}
 var tickets: Array[Dictionary] = []
 var _next_ticket_id: int = 1
 var is_cooking_station_active: bool = false
@@ -78,7 +79,7 @@ func _ready() -> void:
 	randomize()
 	var loaded_data := SaveSystem.load_game()
 	apply_loaded_data(loaded_data)
-	_roll_daily_modifier()
+	_begin_event()
 	# Start in MAIN_MENU over the live 3D street corner diorama
 	change_state(GameState.MAIN_MENU)
 
@@ -136,14 +137,24 @@ func start_day() -> void:
 	tickets.clear()
 	tickets_changed.emit()
 	is_day_active = true
-	_roll_daily_modifier()
+	_begin_event()
 	change_state(GameState.GAMEPLAY_ROAM)
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	day_started.emit(current_day, current_modifier)
 	_enter_part(day_part)
 
-func _roll_daily_modifier() -> void:
-	current_modifier = MODIFIERS.pick_random()
+func event(id: String) -> Dictionary:
+	return GameData.table("events")[id].merged({"id": id})
+
+## The event of a saved day goes on; a new day gets a new one.
+func _begin_event() -> void:
+	var events := GameData.table("events")
+	current_modifier = event(_saved_event if events.has(_saved_event) else String(events.keys().pick_random()))
+	_saved_event = ""
+
+## What the street shows: the main menu is always an ordinary sunny day.
+func street_event() -> Dictionary:
+	return {} if current_state == GameState.MAIN_MENU else current_modifier
 
 func end_day() -> void:
 	is_day_active = false
@@ -189,6 +200,8 @@ func match_score(item: Dictionary, build: Dictionary) -> float:
 				score -= 0.05
 	if item["bun"] != build["bun_type"]:
 		score -= 0.10
+	if item.get("toasted", false) and not build.get("toasted", false):
+		score -= 0.10
 	return clampf(score, 0.5, 1.0)
 
 ## The open order this hot dog suits best (the oldest one wins a tie), or {} if nobody is waiting.
@@ -211,7 +224,9 @@ func deliver_sandwich(build: Dictionary) -> Dictionary:
 	var doneness: float = build.get("sausage_doneness", 0.0)
 	target["item"]["done"] = true
 	
-	var base_price: float = 12.0 + float(current_modifier.get("bun_bonus", 0.0))
+	var base_price: float = 12.0
+	if build.get("toasted", false):
+		base_price += float(current_modifier.get("toast_bonus", 0.0))
 	if build["bun_type"] == "sesame":
 		base_price += 2.0
 	if build["protein_type"] == "smoked_artisan":
@@ -318,7 +333,8 @@ func get_current_save_dict() -> Dictionary:
 			"day_number": current_day,
 			"total_playtime_seconds": snappedf(total_playtime_seconds, 0.1)
 		},
-		"today": {"part": day_part, "served": daily_served_count, "earned": snappedf(daily_earnings, 0.01)},
+		"today": {"part": day_part, "served": daily_served_count, "earned": snappedf(daily_earnings, 0.01),
+			"event": current_modifier["id"] if is_day_active else ""}, # tomorrow's is still a surprise
 		"economy": {
 			"wallet_balance": snappedf(money, 0.01),
 			"lifetime_earnings": snappedf(lifetime_earnings, 0.01),
@@ -347,6 +363,7 @@ func apply_loaded_data(data: Dictionary) -> void:
 	day_part = clampi(int(today.get("part", 0)), 0, DAY_PARTS.size() - 1)
 	daily_served_count = int(today.get("served", 0))
 	daily_earnings = float(today.get("earned", 0.0))
+	_saved_event = String(today.get("event", ""))
 	if data.has("meta"):
 		current_day = int(data["meta"].get("day_number", 1))
 		total_playtime_seconds = float(data["meta"].get("total_playtime_seconds", 0.0))

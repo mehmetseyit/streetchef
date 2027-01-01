@@ -1,11 +1,12 @@
 extends Node3D
 ## Assembles the street from the Blender models (assets/models, sources in art/) and drives the
-## crowd, the time of day and the clouds. Geometry, layout and static colliders all live in
+## crowd, the time of day, the day's event and the clouds. Geometry, layout and static colliders all live in
 ## town.blend / cart.blend.
 
 const ModelLibrary = preload("res://scripts/world/model_library.gd")
 const Crowd = preload("res://scripts/ai/crowd.gd")
 const DayCycle = preload("res://scripts/world/day_cycle.gd")
+const StreetEvent = preload("res://scripts/world/street_event.gd")
 
 const CHEF_SPOT := Vector3(-0.12, 0.0, -1.32)
 const CAM_POS := Vector3(3.05, 2.30, 4.85)
@@ -33,6 +34,10 @@ func _ready() -> void:
 	crowd.name = "Crowd"
 	add_child(crowd)
 	crowd.build_navigation(self)
+	var street_event := StreetEvent.new() # after the paths: the market's crates stand where nobody walks
+	street_event.name = "StreetEvent"
+	add_child(street_event)
+	street_event.setup(day_cycle, get_node("Town"))
 	GameManager.upgrades_changed.connect(_on_upgrades_changed)
 	GameManager.state_changed.connect(_on_game_state_changed)
 	_on_upgrades_changed()
