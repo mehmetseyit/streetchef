@@ -11,8 +11,13 @@ func check(what: String, ok: bool, extra: Variant = "") -> void:
 		fails += 1
 	print("TEST|%s|%s %s" % ["ok  " if ok else "FAIL", what, extra])
 
-func build(sauces: Array, garnishes: Array, bun := "classic", doneness := 1.0) -> Dictionary:
-	return {"bun_type": bun, "protein_type": "beef_frank", "sausage_doneness": doneness, "sauces": sauces, "garnishes": garnishes}
+const Food = preload("res://scripts/core/food.gd")
+
+func build(sauces: Array, toppings: Array, bread := "classic", doneness := 1.0, main := "beef_frank") -> Dictionary:
+	return {"bread": bread, "main": main, "doneness": doneness, "sauces": sauces, "toppings": toppings, "toasted": false}
+
+func order(sauces: Array, toppings: Array, bread := "classic", toasted := false) -> Dictionary:
+	return {"dish": "hot_dog", "bread": bread, "main": "beef_frank", "sauces": sauces, "toppings": toppings, "toasted": toasted, "owner": 0}
 
 func run() -> void:
 	var gm = root.get_node("GameManager")
@@ -29,7 +34,8 @@ func run() -> void:
 	file.store_string(JSON.stringify(old))
 	file.close()
 	gm.continue_game()
-	check("old save keeps its progress", gm.current_day == 9 and gm.money == 321.5 and gm.total_customers_served == 44 and gm.grill_capacity == 4 and gm.has_lanterns and gm.unlocked_sauces.size() == 4 and gm.active_awning_skin == "mint_pastel")
+	check("old save keeps its progress", gm.current_day == 9 and gm.money == 321.5 and gm.total_customers_served == 44 and gm.grill_capacity == 12 and gm.has_lanterns and gm.menu["sauces"].size() == 4 and gm.active_awning_skin == "mint_pastel")
+	check("it keeps its food and gets the breakfast", gm.menu["toppings"].has("caramelized_onion") and gm.menu["breads"].has("sesame") and gm.menu["dishes"].has("simit") and gm.menu["mains"].has("greens_eggs") and gm.menu["drinks"] == ["tea"], gm.menu)
 	check("old save starts in the morning", gm.day_part == 0 and is_equal_approx(gm.clock_hours(), 7.0))
 	check("it is stored in the new format", saves.load_game()["save_version"] == saves.VERSION)
 
@@ -61,33 +67,62 @@ func run() -> void:
 	gm.tickets.clear()
 	gm.current_modifier = {"id": "sunny_festival", "tip_bonus": 0.0}
 	gm.has_ergonomic_dispensers = false
-	var a: Dictionary = gm.open_ticket(customer, 0, [{"bun": "classic", "sauces": ["mustard"], "garnishes": []}], 1.0)
-	var b: Dictionary = gm.open_ticket(customer, 1, [{"bun": "classic", "sauces": ["ketchup"], "garnishes": ["pickles"]}], 1.0)
-	var c: Dictionary = gm.open_ticket(customer, 2, [{"bun": "sesame", "sauces": ["mustard"], "garnishes": []}, {"bun": "classic", "sauces": ["bbq"], "garnishes": []}], 1.0)
+	var a: Dictionary = gm.open_ticket(customer, 0, [order(["mustard"], [])], 1.0)
+	var b: Dictionary = gm.open_ticket(customer, 1, [order(["ketchup"], ["pickles"])], 1.0)
+	var c: Dictionary = gm.open_ticket(customer, 2, [order(["mustard"], [], "sesame"), order(["bbq"], [])], 1.0)
 	check("exact order wins", gm.best_match(build(["ketchup"], ["pickles"]))["ticket"] == b)
 	check("bun type matters", gm.best_match(build(["mustard"], [], "sesame"))["ticket"] == c)
 	check("oldest wins a tie", gm.best_match(build(["mustard"], []))["ticket"] == a)
-	var result: Dictionary = gm.deliver_sandwich(build(["ketchup"], ["pickles"]))
+	var result: Dictionary = gm.deliver(build(["ketchup"], ["pickles"]))
 	check("perfect hot dog pays 150%", is_equal_approx(result["paid"], 13.5 * 1.5) and result["quality"] == "golden", result)
 	check("only that order closes", gm.tickets == [a, c])
-	gm.deliver_sandwich(build(["bbq"], []))
+	gm.deliver(build(["bbq"], []))
 	check("a group order stays open until complete", gm.tickets == [a, c])
-	gm.deliver_sandwich(build(["mustard"], [], "sesame"))
+	gm.deliver(build(["mustard"], [], "sesame"))
 	check("then closes", gm.tickets == [a])
-	result = gm.deliver_sandwich(build(["ketchup"], [], "classic", 0.6))
+	result = gm.deliver(build(["ketchup"], [], "classic", 0.6))
 	check("wrong and underdone still sells, for less", result["ok"] and result["paid"] < 10.0 and result["quality"] == "underdone", result)
+
+	# Other dishes and drinks
+	gm.tickets.clear()
+	var d: Dictionary = gm.open_ticket(customer, 0, [Food.dish_item("menemen").merged({"owner": 0}), {"drink": "tea", "owner": 0}], 1.0)
+	check("a hot dog is no menemen", not gm.deliver(build(["mustard"], []))["ok"] and gm.tickets == [d])
+	check("coffee is no tea", not gm.deliver({"drink": "coffee"})["ok"])
+	result = gm.deliver({"drink": "tea"})
+	check("tea has its own price", result["ok"] and is_equal_approx(result["paid"], 2.5) and result["quality"] == "well_done", result["paid"])
+	result = gm.deliver(build([], [], "pan", 1.0, "menemen"))
+	check("perfect menemen pays 150%", is_equal_approx(result["paid"], 15.0 * 1.5) and gm.tickets.is_empty(), result["paid"])
+	gm.open_ticket(customer, 0, [order(["mustard"], [])], 1.0)
+	result = gm.deliver(build(["mustard"], [], "pretzel", 1.0, "chicken"))
+	check("another sausage in another bun sells, for less", is_equal_approx(result["match"], 0.75), result["match"])
+	check("every dish can be made and fits its order", Food.table("dishes").keys().all(func(id: String) -> bool:
+		var item := Food.dish_item(id)
+		return Food.score(item, {"bread": item["bread"], "main": item["main"] if item["main"] or id != "hot_dog" else "beef_frank", "sauces": item["sauces"], "toppings": item["toppings"], "toasted": item["toasted"]}) == 1.0 or id == "hot_dog"))
+
+	# The shop: one thing at a time, and a dish brings what it is made of
+	gm.menu = Food.starting_menu()
+	gm.current_modifier = {"id": "sunny_festival"}
+	check("a new stand has a few dishes", gm.menu["dishes"] == ["hot_dog", "greens_eggs", "simit", "yogurt"] and gm.menu["breads"] == ["classic", "simit"], gm.menu)
+	gm.money = 60.0
+	check("omelette wrap comes with its ingredients", gm.buy_food("dishes", "omelette_wrap") and gm.menu["breads"].has("lavash") and gm.menu["mains"].has("omelette") and gm.menu["toppings"].has("spinach") and gm.money == 5.0)
+	check("no money, no coffee", not gm.buy_food("drinks", "coffee") and not gm.menu["drinks"].has("coffee"))
+	check("the cheapest are offered first", gm.offers("dishes", 3) == ["fruit_cup", "banana_toast", "sucuk_eggs"], gm.offers("dishes", 3))
+	saves.save_game(gm.get_current_save_dict())
+	gm.continue_game()
+	check("the menu is saved", gm.menu["breads"].has("lavash") and not gm.menu["dishes"].has("menemen"))
+	gm.tickets.clear()
 
 	# Toasted buns on a rainy day
 	gm.tickets.clear()
 	gm.current_modifier = {"id": "cozy_rain", "toast_bonus": 3.0}
 	for i in 2:
-		gm.open_ticket(customer, i, [{"bun": "classic", "sauces": ["mustard"], "garnishes": [], "toasted": true}], 1.0)
-	result = gm.deliver_sandwich(build(["mustard"], []).merged({"toasted": true}))
+		gm.open_ticket(customer, i, [order(["mustard"], [], "classic", true)], 1.0)
+	result = gm.deliver(build(["mustard"], []).merged({"toasted": true}, true))
 	check("a toasted bun earns $3 more", is_equal_approx(result["paid"], 15.0 * 1.5), result["paid"])
-	result = gm.deliver_sandwich(build(["mustard"], []))
+	result = gm.deliver(build(["mustard"], []))
 	check("an untoasted one still sells", result["ok"] and is_equal_approx(result["paid"], 12.0 * 1.5 * 0.9), result["paid"])
 	gm.current_modifier = {"id": "sunny_festival", "tip_bonus": 0.0}
-	check("nobody waiting: nothing sold", not gm.deliver_sandwich(build([], []))["ok"])
+	check("nobody waiting: nothing sold", not gm.deliver(build([], []))["ok"])
 
 	# End of the day
 	gm.is_day_active = true

@@ -1,7 +1,7 @@
 extends Node
 
 const SAVE_PATH: String = "user://street_chef_save.json"
-const VERSION := "2.0.0"
+const VERSION := "3.0.0"
 
 func has_save_file() -> bool:
 	return FileAccess.file_exists(SAVE_PATH)
@@ -29,10 +29,16 @@ func load_game() -> Dictionary:
 
 ## Brings saves from older versions up to date without losing progress.
 func upgrade(data: Dictionary) -> Dictionary:
-	if String(data.get("save_version", "1.0.0")).begins_with("1."):
-		if not data.has("today"): # 1.x had no parts of the day: resume at the start of the saved day
-			data["today"] = {"part": 0, "served": 0, "earned": 0.0}
-		data["save_version"] = VERSION
+	var version := int(String(data.get("save_version", "1.0.0")).get_slice(".", 0))
+	if version < 2 and not data.has("today"): # 1.x had no parts of the day: resume at the start of the saved day
+		data["today"] = {"part": 0, "served": 0, "earned": 0.0}
+	if version < 3: # 2.x sold only hot dogs, from a grill with three or four places
+		var old: Dictionary = data.get("unlocked_ingredients", {})
+		data["menu"] = {"sauces": old.get("sauces", []), "toppings": old.get("garnishes", []), "breads": old.get("buns", []), "mains": old.get("proteins", [])}
+		data.erase("unlocked_ingredients")
+		if data.has("upgrades"):
+			data["upgrades"]["grill_capacity"] = 12 if int(data["upgrades"].get("grill_capacity", 3)) >= 4 else 8
+	data["save_version"] = VERSION
 	return data
 
 func get_default_data() -> Dictionary:
@@ -48,14 +54,9 @@ func get_default_data() -> Dictionary:
 			"lifetime_earnings": 0.0,
 			"total_customers_served": 0
 		},
-		"unlocked_ingredients": {
-			"sauces": ["mustard", "ketchup"],
-			"garnishes": ["pickles"],
-			"buns": ["classic"],
-			"proteins": ["beef_frank"]
-		},
+		"menu": {}, # the starting menu
 		"upgrades": {
-			"grill_capacity": 3,
+			"grill_capacity": 8,
 			"grill_heat_speed": 1.0,
 			"has_ergonomic_dispensers": false,
 			"active_awning_skin": "coral_stripe",

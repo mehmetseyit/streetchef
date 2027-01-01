@@ -33,6 +33,9 @@ func run() -> void:
 	var saves = root.get_node("SaveSystem")
 	var data: Dictionary = saves.get_default_data()
 	data["today"]["part"] = part
+	if OS.get_environment("MENU") != "start": # a stand that has learned everything
+		data["upgrades"]["grill_capacity"] = 12
+		data["menu"] = (load("res://scripts/core/food.gd") as GDScript).whole_menu()
 	var event := OS.get_environment("EVENT")
 	data["today"]["event"] = event if event else "wholesale_discount"
 	saves.save_game(data)
@@ -70,6 +73,7 @@ func run() -> void:
 	var chef: Node3D = current_scene.get_node("Player")
 	var chef_place := chef.global_position
 	var hungry := {}
+	var wanted := {}
 	var ordering := {}
 	var turned_away := {}
 	var time := 0.0
@@ -107,13 +111,14 @@ func run() -> void:
 		for ticket in gm.tickets:
 			if not opened.has(ticket["id"]):
 				opened[ticket["id"]] = time
-				untoasted += ticket["items"].filter(func(i: Dictionary) -> bool: return i["toasted"] != rain).size()
+				untoasted += ticket["items"].filter(func(i: Dictionary) -> bool: return i.get("dish", "") == "hot_dog" and i["toasted"] != rain).size()
 		next_serve -= delta
 		if next_serve <= 0.0 and not gm.tickets.is_empty():
 			var ticket: Dictionary = gm.tickets[0]
 			var item: Dictionary = ticket["items"].filter(func(i: Dictionary) -> bool: return not i["done"])[0]
 			waits.append(time - opened[ticket["id"]])
-			paid += gm.deliver_sandwich({"bun_type": item["bun"], "protein_type": "beef_frank", "sausage_doneness": 1.0 if randf() < 0.8 else 2.0, "sauces": item["sauces"], "garnishes": item["garnishes"], "toasted": item["toasted"]})["paid"]
+			paid += gm.deliver({"drink": item["drink"]} if item.has("drink") else item.merged({"doneness": 1.0 if randf() < 0.8 else 2.0}))["paid"]
+			wanted[item.get("drink", item.get("dish", ""))] = wanted.get(item.get("drink", item.get("dish", "")), 0) + 1
 			next_serve = 9.0
 		for party in crowd.counter:
 			if party and party.state in ["order", "served"] and not party.leader().is_walking():
@@ -162,9 +167,10 @@ func run() -> void:
 				var q = crowd.people[j]
 				if not p.indoors and not q.indoors and at.distance_to(q.position) < 0.36:
 					close_time += delta
-	check("customers keep coming", gm.daily_served_count >= [12, 25, 18, 20][part] * (0.85 if rain else 1.0), "%d served, $%.0f, longest line %d" % [gm.daily_served_count, paid, worst_queue])
+	check("customers keep coming", gm.daily_served_count >= [14, 18, 16, 15][part] * (0.85 if rain else 1.0), "%d served, $%.0f, longest line %d" % [gm.daily_served_count, paid, worst_queue])
 	check("customers chat with the chef", chosen.get("talk", 0) >= [1, 6, 6, 6][part], "%s, %d chats, %d thrown, %d kicked, best streak %d" % [chosen, gm.temper.chats, gm.temper.thrown, gm.temper.kicked, gm.temper.best_streak])
 	check("trolls come, and watchers too", roles.has("troll") and young_roles.is_empty(), "%s, %d remembered" % [roles.keys(), gm.guests.guests.size()])
+	check("they order all kinds of things", wanted.size() >= 8, wanted)
 	waits.sort()
 	print("INFO|wait after ordering: middle %.0f s, longest %.0f s" % [waits[waits.size() / 2], waits[-1]])
 	check("nobody gets stuck", longest_stuck < 6.0, "%.1f s, %s" % [longest_stuck, stuck_where])

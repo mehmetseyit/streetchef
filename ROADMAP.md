@@ -11,9 +11,9 @@ but there is still no game over. Where the two disagree, this file counts.
 |---|---|
 | 1. Living street | Done |
 | 2. New people | Done |
-| 3. Full menu and cooking | **Next** |
+| 3. Full menu and cooking | Done |
 | 4. Conversations and the chef's temper | Done, built before stage 3 |
-| 5. Special visitors and surprises | Not started |
+| 5. Special visitors and surprises | **Next** |
 | 6. Balance, sound and polish | Not started |
 
 Each stage ends playable and tested, and then waits until it has been played by hand.
@@ -39,19 +39,21 @@ Each stage ends playable and tested, and then waits until it has been played by 
 - [x] Festival: bunting, balloons and 50% more tourists
 - [x] Wholesale market: crates and discount signs, 25% off in the evening shop
 
-## 3. Full menu and cooking (next)
+## 3. Full menu and cooking (done)
 
-- [ ] Morning dishes: eggs, menemen, simit, gözleme, toasts, yogurt and fruit
-- [ ] Drinks: Turkish tea, coffee, fresh orange juice, green smoothie
-- [ ] About 6 sausages, julienne ribeye, 6 sandwich breads, 9 sauces and 12 greens and toppings
-- [ ] Start with a few dishes and unlock the rest over time, one by one instead of in one bundle
-- [ ] Each ingredient has its own cooking time, half of the real one: for example bread 30 seconds,
+- [x] Morning dishes: eggs, menemen, simit, gözleme, toasts, yogurt and fruit
+- [x] Drinks: Turkish tea, coffee, fresh orange juice, green smoothie
+- [x] 6 sausages, julienne ribeye, 6 sandwich breads, 9 sauces and 12 greens and toppings
+- [x] Start with a few dishes and unlock the rest in the evening shop, one by one
+- [x] Each ingredient has its own cooking time, half of the real one: for example bread 30 seconds,
       hot dog sausage 2½ minutes, menemen 4 minutes
-- [ ] Caramelised onions as one big batch for the day
-- [ ] Grill with about 12 places and a warm zone, to cook ahead for the rush
-- [ ] Food that needs flipping; slower items stay perfect for longer
-- [ ] Fit the rainy-day bun warmer to the new times (it takes 2.5 seconds today)
-- [ ] Food moves into data files, like people and events
+- [x] Caramelised onions as one big batch for the day
+- [x] Grill with 12 places (8 at the start) and a warm zone, to cook ahead for the rush
+- [x] Food that needs flipping; slower items stay perfect for longer
+- [x] Rainy-day toaster fitted to the new times, with customers coming a little more slowly
+- [x] Food lives in `data/food.json`, like people and events
+- [x] Each type of customer has its own habits, and squads order the same for everybody
+- [x] Old saves are converted
 
 ## 4. Conversations and the chef's temper (done)
 
@@ -67,7 +69,7 @@ Each stage ends playable and tested, and then waits until it has been played by 
 
 The sounds are simple generated ones for now; voices and recorded sounds come in stage 6.
 
-## 5. Special visitors and surprises
+## 5. Special visitors and surprises (next)
 
 - [ ] 24 named regulars with their own stories, including former students who bring their kids
       and officers who are old friends

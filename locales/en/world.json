@@ -1,13 +1,4 @@
 {
-	"bun.classic": "Classic",
-	"bun.sesame": "Sesame",
-	"bun.toasted": "Toasted",
-	"ingredient.mustard": "Mustard",
-	"ingredient.ketchup": "Ketchup",
-	"ingredient.mayo": "Mayo",
-	"ingredient.bbq": "BBQ",
-	"ingredient.pickles": "Pickles",
-	"ingredient.caramelized_onion": "Onions",
 	"reaction.golden": "😋 Perfect!\n+${tip} tip",
 	"reaction.well_done": "🙂 Tasty!\n+${tip} tip",
 	"reaction.underdone": "🤨 A bit underdone...\n+${tip} tip",

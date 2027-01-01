@@ -11,6 +11,7 @@ const Talk = preload("res://scripts/ai/talk.gd")
 const Places = preload("res://scripts/world/places.gd")
 const Builder = preload("res://scripts/world/person_builder.gd")
 const GameData = preload("res://scripts/core/game_data.gd")
+const Food = preload("res://scripts/core/food.gd")
 
 const COUNTER := [Vector3(0.98, 0, 1.72), Vector3(0.17, 0, 1.72), Vector3(-0.64, 0, 1.72)] ## left to right as the chef sees them
 const COUNTER_ORDER := [1, 0, 2]
@@ -18,7 +19,11 @@ const COMPANION_STEP := 0.82                ## a friend waits this far behind th
 const QUEUE_START := 3.75
 const QUEUE_STEP := 0.95
 const STROLLERS := [12, 18, 18, 16]         ## passers-by on the street, per part of the day
-const ARRIVAL_SECONDS := [23.0, 13.0, 18.0, 17.0] ## between parties
+const ARRIVAL_SECONDS := [28.0, 36.0, 32.0, 38.0] ## between parties, for a small grill
+const BIG_GRILL := 0.72                     ## a bigger grill brings them faster
+const WITH_DRINK := [0.50, 0.25, 0.35, 0.25]
+const DRINK_ONLY := [0.16, 0.05, 0.14, 0.06]
+const SLOW_FOOD := 170.0                    ## seconds
 const QUEUE_LIMIT := [2, 4, 3, 3]           ## parties who will wait behind the counter
 const SOLO_SHARE := [0.66, 0.60, 0.46, 0.50]
 const EAT_HERE := 0.8                       ## the rest take their food along
@@ -207,7 +212,7 @@ func _new_party(id: String = "", guest: Dictionary = {}) -> RefCounted:
 		p.waiting = _door_turn(door) # one after the other
 		p.visible = false
 		party.members.append(p)
-		party.food.append([])
+		party.food.append({})
 		people.append(p)
 	_hand_out_umbrellas(party)
 	var pace: float = party.members.map(func(p: Node3D) -> float: return p.speed).min()
@@ -260,21 +265,70 @@ func _join_queue(party: RefCounted) -> void:
 		_send_to_spot(party, party.members.slice(1 + party.companions().size()))
 	_advance_queue()
 
-func order_for(info: Dictionary) -> Dictionary:
-	var item := {"bun": "classic", "sauces": [], "garnishes": [], "toasted": GameManager.current_modifier.has("toast_bonus")}
-	var taste: Dictionary = GameData.table("tastes")[info["taste"]]
-	for id: String in taste:
-		if randf() > float(taste[id]):
+## What a party asks for, one dish each and sometimes a drink. Whole squads eat the same.
+func orders_for(party: RefCounted) -> Array:
+	var items: Array = []
+	var same := {}
+	for i in party.size():
+		var p: Node3D = party.members[i]
+		if randf() < DRINK_ONLY[GameManager.day_part] and party.size() < 3:
+			items.append({"drink": _pick_drink(p), "owner": i})
 			continue
-		if GameManager.unlocked_sauces.has(id):
-			item["sauces"].append(id)
-		elif GameManager.unlocked_garnishes.has(id):
-			item["garnishes"].append(id)
+		var item := order_for(p.info, p.age)
+		if party.kind == "squad":
+			same = item if same.is_empty() else same
+			item = same.duplicate(true)
+		items.append(item.merged({"owner": i}))
+		if randf() < WITH_DRINK[GameManager.day_part] * (1.0 if party.size() == 1 else 0.5):
+			items.append({"drink": _pick_drink(p), "owner": i})
+	return items
+
+func _pick_drink(p: Node3D) -> String:
+	var weights := {}
+	for id: String in GameManager.menu["drinks"]:
+		var drink: Dictionary = Food.table("drinks")[id]
+		if not (p.is_minor() and drink.get("adults", false)):
+			weights[id] = drink["when"][GameManager.day_part]
+	return GameData.weighted(weights)
+
+func order_for(info: Dictionary, age: String = "adult") -> Dictionary:
+	var taste: Dictionary = GameData.table("tastes")[info["taste"]]
+	var weights := {}
+	for id: String in GameManager.menu["dishes"]:
+		var dish: Dictionary = Food.table("dishes")[id]
+		var weight: float = dish["when"][GameManager.day_part]
+		for tag: String in dish["tags"]:
+			weight *= float(taste["likes"].get(tag, 1.0)) * (2.0 if tag == "protein" and info.get("tags", []).has("fit") else 1.0)
+		weights[id] = weight * _looks_good(dish.get("main", ""))
+	var item := Food.dish_item(GameData.weighted(weights))
+	if item["dish"] != "hot_dog":
+		return item
+	item["bread"] = _pick_part("breads", "bun", taste)
+	item["main"] = _pick_part("mains", "sausage", taste) if age != "child" else "beef_frank"
+	for kind: String in ["sauces", "toppings"]:
+		var most: int = taste["most"][0 if kind == "sauces" else 1]
+		var choices: Array = GameManager.menu[kind].duplicate()
+		choices.shuffle()
+		for id: String in choices:
+			if item[kind].size() < most and randf() < float(taste.get(id, 0.0)) and (id != "caramelized_onion" or GameManager.kitchen["onions"]):
+				item[kind].append(id)
 	if item["sauces"].is_empty():
 		item["sauces"].append(["mustard", "ketchup"].pick_random())
-	if GameManager.unlocked_buns.has("sesame") and randf() < float(taste["sesame"]):
-		item["bun"] = "sesame"
+	item["toasted"] = GameManager.current_modifier.has("toast_bonus")
 	return item
+
+func _pick_part(kind: String, family: String, taste: Dictionary) -> String:
+	var weights := {}
+	for id: String in GameManager.menu[kind]:
+		if Food.table(kind)[id].get("family", "") == family:
+			weights[id] = float(taste.get(id, 1.0)) * (_looks_good(id) if kind == "mains" else 1.0)
+	return GameData.weighted(weights)
+
+## People want what they see on the grill. What takes long and is not there yet is only asked for now and then.
+func _looks_good(main: String) -> float:
+	if GameManager.kitchen["mains"].get(main, 0) > 0:
+		return 2.5
+	return 0.3 if float(Food.main(main).get("seconds", 0.0)) >= SLOW_FOOD else 1.0
 
 # --- walking orders -------------------------------------------------------------------------
 func on_street(pos: Vector3) -> Vector3:
@@ -506,7 +560,7 @@ func _line_up(party: RefCounted, place: Vector3, friend_place: Vector3, arrived:
 func _place_order(party: RefCounted) -> void:
 	var p: Node3D = party.leader()
 	p.facing = PI
-	var items: Array = party.members.map(func(m: Node3D) -> Dictionary: return order_for(m.info))
+	var items := orders_for(party)
 	var title := "person." + String(p.archetype) if party.size() == 1 else "group." + String(party.kind)
 	party.ticket = GameManager.open_ticket(p, party.slot, items, float(p.info["tip"]), title)
 	p.show_order(items)
@@ -518,12 +572,10 @@ func _on_item_served(ticket: Dictionary, result: Dictionary) -> void:
 	if not is_instance_valid(p):
 		return
 	var party: RefCounted = p.party
-	var owner_index := 0
-	while not is_same(ticket["items"][owner_index], result["item"]): # friends may order the same thing
-		owner_index += 1
-	party.food[owner_index] = Person.food_parts(result["build"])
-	if party.companions().has(party.members[owner_index]):
-		_serve(party, owner_index)
+	var who: int = result["item"]["owner"]
+	party.food[who]["drink" if result["build"].has("drink") else "dish"] = result["build"]
+	if party.companions().has(party.members[who]) and not ticket["items"].any(func(i: Dictionary) -> bool: return i["owner"] == who and not i["done"]):
+		_serve(party, who)
 	if GameManager.tickets.has(ticket):
 		p.show_order(ticket["items"])
 		return
@@ -539,7 +591,7 @@ func _on_item_served(ticket: Dictionary, result: Dictionary) -> void:
 func _serve(party: RefCounted, i: int) -> void:
 	if not party.food[i].is_empty():
 		party.members[i].start_eating(party.food[i])
-		party.food[i] = []
+		party.food[i] = {}
 
 func _after_served(party: RefCounted) -> void:
 	counter[party.slot] = null
@@ -642,7 +694,7 @@ func _process(delta: float) -> void:
 			_gather_watchers()
 		next_arrival -= delta
 		if next_arrival <= 0.0:
-			next_arrival = ARRIVAL_SECONDS[GameManager.day_part] * randf_range(0.6, 1.4) / float(GameManager.current_modifier.get("crowd", 1.0))
+			next_arrival = ARRIVAL_SECONDS[GameManager.day_part] * randf_range(0.6, 1.4) / float(GameManager.current_modifier.get("crowd", 1.0)) / float(GameManager.current_modifier.get("pace", 1.0)) * (BIG_GRILL if GameManager.grill_capacity > GameManager.GRILL_PLACES[0] else 1.0)
 			if queue.size() < QUEUE_LIMIT[GameManager.day_part]:
 				add_customer()
 	var strolling := 0

@@ -1,13 +1,4 @@
 {
-	"bun.classic": "Klasik",
-	"bun.sesame": "Susamlı",
-	"bun.toasted": "Kızarmış",
-	"ingredient.mustard": "Hardal",
-	"ingredient.ketchup": "Ketçap",
-	"ingredient.mayo": "Mayo",
-	"ingredient.bbq": "BBQ",
-	"ingredient.pickles": "Turşu",
-	"ingredient.caramelized_onion": "Soğan",
 	"reaction.golden": "😋 Mükemmel!\n+${tip} bahşiş",
 	"reaction.well_done": "🙂 Güzel olmuş!\n+${tip} bahşiş",
 	"reaction.underdone": "🤨 Biraz az pişmiş...\n+${tip} bahşiş",

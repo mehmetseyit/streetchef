@@ -10,9 +10,10 @@ start() { # name, script, [part, [event]]
 start languages test_locales; start rules test_rules; start people test_people; start moods test_moods
 start morning test_day 0; start lunch test_day 1; start afternoon test_day 2; start night test_day 3
 start rainy_lunch test_day 1 cozy_rain; start festival test_day 2 sunny_festival
+start kitchen_morning test_kitchen 0; MENU=start start kitchen_lunch test_kitchen 1
 wait
 status=0
-for name in languages rules people moods morning lunch afternoon night rainy_lunch festival; do
+for name in languages rules people moods morning lunch afternoon night rainy_lunch festival kitchen_morning kitchen_lunch; do
 	echo "== $name"; grep -E "^(TEST|INFO)\||SCRIPT ERROR|^ERROR|^ +at: .*\.gd" "$tmp/$name.log" | sort -u | sed 's/^TEST|//'
 	grep -q "^RESULT|fails=0" "$tmp/$name.log" && ! grep -q "SCRIPT ERROR" "$tmp/$name.log" || { status=1; echo "FAILED: $name"; }
 done

@@ -1,0 +1,68 @@
+{
+	"breads": {
+		"classic": {"family": "bun", "seconds": 30},
+		"sesame": {"family": "bun", "seconds": 30, "price": 2, "cost": 15},
+		"brioche": {"family": "bun", "seconds": 30, "price": 3, "cost": 30},
+		"baguette": {"family": "bun", "seconds": 30, "price": 2, "cost": 25},
+		"pretzel": {"family": "bun", "seconds": 30, "price": 4, "cost": 45},
+		"wholegrain": {"family": "bun", "seconds": 30, "price": 3, "cost": 35},
+		"toast": {"seconds": 60, "layout": "Flat"},
+		"simit": {"seconds": 30, "layout": "Ring"},
+		"lavash": {"seconds": 30},
+		"pan": {"plate": true, "layout": "Flat"},
+		"bowl": {"plate": true, "layout": "Flat"},
+		"cup": {"plate": true, "layout": "Flat"},
+		"paper": {"plate": true, "layout": "Flat"}
+	},
+	"mains": {
+		"beef_frank": {"family": "sausage", "seconds": 150, "flip": true, "raw": "#E06B61", "done": "#AD3D1F"},
+		"chicken": {"family": "sausage", "seconds": 150, "flip": true, "price": 1, "cost": 20, "raw": "#EFC3AE", "done": "#C98646"},
+		"smoked_artisan": {"family": "sausage", "seconds": 150, "flip": true, "price": 3, "cost": 40, "size": [1.0, 1.06], "raw": "#C25242", "done": "#852914"},
+		"veggie": {"family": "sausage", "seconds": 120, "flip": true, "price": 2, "cost": 30, "size": [0.94, 0.98], "raw": "#B9C07A", "done": "#8A7A38"},
+		"sucuk": {"family": "sausage", "seconds": 120, "flip": true, "price": 4, "cost": 45, "size": [0.92, 0.90], "raw": "#9E2A20", "done": "#6E1A0E"},
+		"bratwurst": {"family": "sausage", "seconds": 300, "flip": true, "price": 6, "cost": 60, "size": [1.0, 1.26], "raw": "#F0CDBB", "done": "#B9763C"},
+		"ribeye": {"family": "sausage", "seconds": 105, "flip": true, "price": 8, "cost": 90, "model": "ribeye", "lift": 0.035, "raw": "#FF8A80"},
+		"egg": {"seconds": 75, "pan": true, "model": "egg", "lift": 0.07, "raw": "#F2F0E0"},
+		"omelette": {"seconds": 75, "pan": true, "model": "omelette", "raw": "#FFE9A0"},
+		"greens_eggs": {"seconds": 75, "pan": true, "on": "pan", "model": "greens_eggs", "raw": "#FFEFA8"},
+		"sucuk_eggs": {"seconds": 75, "pan": true, "on": "pan", "model": "sucuk_eggs", "raw": "#F6D6C8"},
+		"menemen": {"seconds": 240, "pan": true, "on": "pan", "model": "menemen", "raw": "#FFB48C"},
+		"poached": {"seconds": 90, "pan": true, "on": "bowl", "model": "poached", "raw": "#DDE8EA"},
+		"mushrooms": {"seconds": 180, "pan": true, "model": "mushrooms", "raw": "#FFF6E8"},
+		"halloumi": {"seconds": 120, "flip": true, "marks": true, "model": "halloumi", "lift": 0.055, "raw": "#FFFFFF", "done": "#F2C77E"},
+		"gozleme": {"seconds": 120, "flip": true, "on": "paper", "model": "gozleme", "raw": "#FFFBEE"},
+		"banana": {"model": "banana"},
+		"yogurt": {"on": "bowl", "model": "yogurt"},
+		"fruit": {"on": "cup", "model": "fruit"}
+	},
+	"sauces": {
+		"mustard": {}, "ketchup": {}, "mayo": {"cost": 15}, "bbq": {"cost": 20}, "honey_mustard": {"cost": 25},
+		"garlic_yogurt": {"cost": 30}, "chili": {"cost": 30}, "tahini": {"cost": 35}, "chimichurri": {"cost": 40}
+	},
+	"toppings": {
+		"pickles": {}, "tomato": {"cost": 15}, "cucumber": {"cost": 15}, "lettuce": {"cost": 15}, "red_onion": {"cost": 15}, "feta": {"cost": 20},
+		"caramelized_onion": {"cost": 25}, "jalapeno": {"cost": 25}, "sauerkraut": {"cost": 25}, "spinach": {"cost": 25}, "rocket": {"cost": 30}, "avocado": {"cost": 40}
+	},
+	"dishes": {
+		"hot_dog": {"price": 12, "when": [0.7, 3.2, 2.6, 3.4], "tags": ["rich", "protein"]},
+		"greens_eggs": {"price": 10, "when": [1.3, 0.25, 0.15, 0.1], "tags": ["fresh", "protein"], "bread": "pan", "main": "greens_eggs"},
+		"simit": {"price": 8, "when": [1.4, 0.35, 0.5, 0.15], "tags": ["fresh"], "bread": "simit", "toppings": ["feta", "tomato", "cucumber"]},
+		"yogurt": {"price": 7, "when": [1.0, 0.2, 0.5, 0.1], "tags": ["fresh", "sweet"], "bread": "bowl", "main": "yogurt"},
+		"fruit_cup": {"price": 6, "cost": 20, "when": [0.8, 0.3, 0.9, 0.2], "tags": ["fresh", "sweet"], "bread": "cup", "main": "fruit"},
+		"banana_toast": {"price": 8, "cost": 35, "when": [1.0, 0.1, 0.5, 0.2], "tags": ["sweet"], "bread": "toast", "main": "banana", "sauces": ["tahini"], "toasted": true},
+		"sucuk_eggs": {"price": 13, "cost": 40, "when": [1.4, 0.2, 0.1, 0.25], "tags": ["rich", "protein"], "bread": "pan", "main": "sucuk_eggs"},
+		"gozleme": {"price": 11, "cost": 45, "when": [1.0, 0.7, 0.7, 0.3], "tags": ["fresh"], "bread": "paper", "main": "gozleme"},
+		"menemen": {"price": 15, "cost": 50, "when": [1.7, 0.25, 0.1, 0.1], "tags": ["rich", "protein"], "bread": "pan", "main": "menemen"},
+		"omelette_wrap": {"price": 13, "cost": 55, "when": [1.3, 0.5, 0.2, 0.2], "tags": ["fresh", "protein"], "bread": "lavash", "main": "omelette", "toppings": ["spinach", "feta"]},
+		"mushroom_toast": {"price": 12, "cost": 55, "when": [1.0, 0.5, 0.4, 0.3], "tags": ["fresh"], "bread": "toast", "main": "mushrooms", "toasted": true},
+		"halloumi": {"price": 13, "cost": 60, "when": [1.0, 0.9, 0.6, 0.5], "tags": ["fresh", "rich"], "bread": "baguette", "main": "halloumi", "toppings": ["tomato", "rocket"]},
+		"cilbir": {"price": 14, "cost": 60, "when": [1.2, 0.3, 0.2, 0.1], "tags": ["rich", "protein"], "bread": "bowl", "main": "poached", "sauces": ["garlic_yogurt", "chili"]},
+		"avocado_toast": {"price": 14, "cost": 70, "when": [1.5, 0.5, 0.3, 0.1], "tags": ["fresh", "protein"], "bread": "toast", "main": "egg", "toppings": ["avocado"], "toasted": true}
+	},
+	"drinks": {
+		"tea": {"price": 2.5, "seconds": 4, "when": [1.6, 0.8, 1.4, 0.9]},
+		"coffee": {"price": 4, "cost": 30, "seconds": 20, "when": [2.0, 1.0, 1.0, 0.7], "adults": true},
+		"orange_juice": {"price": 5, "cost": 45, "seconds": 12, "when": [1.4, 0.9, 1.1, 0.5]},
+		"green_smoothie": {"price": 6, "cost": 60, "seconds": 25, "when": [1.1, 0.6, 0.8, 0.2]}
+	}
+}

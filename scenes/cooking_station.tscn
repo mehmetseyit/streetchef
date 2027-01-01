@@ -16,15 +16,13 @@ shape = SubResource("BoxShape3D_1")
 
 [node name="CuttingBoardMesh" type="MeshInstance3D" parent="."]
 
-[node name="GrillSlots" type="Node3D" parent="."]
-
 [node name="SteamParticles" type="CPUParticles3D" parent="."]
 cast_shadow = 0
 amount = 12
 lifetime = 1.6
 preprocess = 0.8
 emission_shape = 3
-emission_box_extents = Vector3(0.24, 0.01, 0.12)
+emission_box_extents = Vector3(0.32, 0.01, 0.16)
 direction = Vector3(0, 1, 0)
 spread = 14.0
 gravity = Vector3(0, 0.3, 0)
@@ -32,8 +30,6 @@ initial_velocity_min = 0.18
 initial_velocity_max = 0.32
 scale_amount_min = 0.5
 scale_amount_max = 1.2
-
-[node name="BunSlot" type="Node3D" parent="."]
 
 [node name="StationCamera" type="Camera3D" parent="."]
 transform = Transform3D(-1, 0, -8.74228e-08, -6.18172e-08, 0.707107, 0.707107, 6.18172e-08, 0.707107, -0.707107, 0.15, 2.02, -0.85)

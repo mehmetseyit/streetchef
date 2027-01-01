@@ -5,6 +5,7 @@ extends RefCounted
 ## The body is a set of points moved by the shapes; clothes hang on those points, so everything fits.
 ## All of it becomes a single mesh. prepare() is safe on a worker thread; finish() makes the mesh.
 
+const FoodArt = preload("res://scripts/world/food_art.gd")
 const FILE := "res://assets/people/people.res"
 enum Slot {LITERAL, SKIN, HAIR, TOP, OUTER, BOTTOM, SHOES, ACCENT, HAT, METAL, BAG, LIPS, SLEEVE, LEGWEAR, BELT, GLOVES, EYE}
 const ROUGHNESS := [0.42, 0.58, 0.55, 0.9, 0.82, 0.9, 0.5, 0.72, 0.82, 0.2, 0.58, 0.4, 0.9, 0.7, 0.5, 0.65, 0.3]
@@ -293,7 +294,7 @@ static func paint(body: MeshInstance3D, prepared: Dictionary) -> void:
 	body.set_instance_shader_parameter("makeup", Vector4(face.get("lips", 0.1), face.get("liner", 0.12), face.get("shadow", 0.0), face.get("blush", 0.15)))
 	body.set_instance_shader_parameter("features", Vector4(face.get("stubble", 0.0), face.get("age", 0.0), face.get("brows", 0.85), face.get("freckles", 0.0)))
 
-## A small prop for the hand, e.g. food(["food_classic", "food_mustard"]). Shared by everyone who holds the same.
+## A small prop for the hand, e.g. food(["food_phone"]). Shared by everyone who holds the same.
 static func food(parts: Array) -> ArrayMesh:
 	var key := ",".join(parts)
 	if _food_meshes.has(key):
@@ -324,3 +325,37 @@ static func food(parts: Array) -> ArrayMesh:
 	arrays[Mesh.ARRAY_INDEX] = I
 	_food_meshes[key] = finish({"arrays": arrays})
 	return _food_meshes[key]
+
+const IN_HAND := 0.585 ## food on the counter is modelled larger than life
+
+## A dish or drink as the chef made it, see food_art.gd.
+static func dish(build: Dictionary) -> ArrayMesh:
+	var key := "dish %s" % [build]
+	if not _food_meshes.has(key):
+		_food_meshes[key] = _prop(FoodArt.to_go(build), IN_HAND * (1.25 if build.has("drink") else 1.0))
+	return _food_meshes[key]
+
+static func fork() -> ArrayMesh:
+	if not _food_meshes.has("fork"):
+		_food_meshes["fork"] = _prop(FoodArt.gather([{"object": "Fork", "lift": 0.0}]), 0.9)
+	return _food_meshes["fork"]
+
+static func _prop(from: Dictionary, size: float) -> ArrayMesh:
+	if from["points"].is_empty(): # without a screen there are no models to copy
+		return food(["food_classic"])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	var V: PackedVector3Array = from["points"]
+	var C: PackedColorArray = from["colors"]
+	var U := PackedVector2Array()
+	U.resize(V.size())
+	for i in V.size():
+		V[i] *= size
+		C[i] = Color(C[i].linear_to_srgb(), 0.42)
+	arrays[Mesh.ARRAY_VERTEX] = V
+	arrays[Mesh.ARRAY_NORMAL] = from["normals"]
+	arrays[Mesh.ARRAY_COLOR] = C
+	arrays[Mesh.ARRAY_TEX_UV] = U
+	arrays[Mesh.ARRAY_TEX_UV2] = U
+	arrays[Mesh.ARRAY_INDEX] = from["index"]
+	return finish({"arrays": arrays})

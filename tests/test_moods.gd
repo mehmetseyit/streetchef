@@ -122,7 +122,7 @@ func check_talks() -> void:
 	await wait(2.0)
 	var item: Dictionary = kid.party.ticket["items"][0]
 	check("a treat is on the house", kid.party.ticket["treat"])
-	var result: Dictionary = gm.deliver_sandwich({"bun_type": item["bun"], "protein_type": "beef_frank", "sausage_doneness": 1.0, "sauces": item["sauces"], "garnishes": item["garnishes"], "toasted": item["toasted"]})
+	var result: Dictionary = gm.deliver({"drink": item["drink"]} if item.has("drink") else item.merged({"doneness": 1.0}))
 	check("and earns no money", result["ok"] and result["paid"] == 0.0)
 	# Silence does no harm
 	var quiet := await bring("office_worker")

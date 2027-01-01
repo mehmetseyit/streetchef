@@ -1,78 +1,87 @@
 extends StaticBody3D
+## The chef's counter in first person: a grill with a warm zone, a toaster, a board to put dishes together, everything
+## that goes on them, and the drinks. Only what is on the menu stands here. What food is and how it cooks: food.gd.
+## Left click does the next sensible thing; right click moves food to the warm zone or throws it away.
 
+const Food = preload("res://scripts/core/food.gd")
+const FoodArt = preload("res://scripts/world/food_art.gd")
 const ProceduralAssets = preload("res://scripts/world/procedural_assets.gd")
 const ModelLibrary = preload("res://scripts/world/model_library.gd")
+const DIAL := preload("res://assets/materials/dial.gdshader")
 
-# Countertop layout (station space, counter surface at y = 1.075). Nothing here overlaps;
-# click targets are derived from these same nodes in _get_dynamic_candidates().
+# Countertop layout (station space, counter surface at y = 1.0755). +X is the chef's left.
 const COUNTER_Y := 1.0755
-const GRILL_POS := Vector3(-0.385, 1.118, 0.02)
-const GRILL_SAUSAGE_Y := 1.205
-const BOARD_POS := Vector3(0.21, 1.0915, 0.02)
-const BUN_SLOT_Y := 1.147
-const BUN_TRAY_POS := Vector3(0.58, COUNTER_Y, 0.02)
-const SAUSAGE_PACK_POS := Vector3(-0.62, COUNTER_Y, -0.37)
-const PICKLE_POS := Vector3(0.80, COUNTER_Y, 0.225)
-const ONION_POS := Vector3(0.80, COUNTER_Y, -0.02)
-const WARMER_POS := Vector3(0.50, COUNTER_Y, -0.267)
-const WARMER_TOP := 0.108 ## a bun resting on it
-const TOAST_SECONDS := 2.5
-const PLATE_POS := Vector3(0.0, 1.084, 0.42)
-const BOTTLE_POS := {
-	"ketchup": Vector3(0.56, COUNTER_Y, 0.36),
-	"mustard": Vector3(0.42, COUNTER_Y, 0.38),
-	"mayo": Vector3(-0.60, COUNTER_Y, 0.36),
-	"bbq": Vector3(-0.74, COUNTER_Y, 0.34)
-}
+const ITEM := 0.68                 ## food on the counter, compared with the models
+const PAN := 0.55                  ## pans are made to fit their places
+const GRILL_POS := Vector3(-0.31, 1.118, -0.01)
+const FIRE_Y := 1.199              ## the middle of food lying there
+const WARM_Y := 1.194
+const PAN_LIFT := 0.005
+const PLACE_X := [0.28, 0.168, 0.056, -0.056, -0.168, -0.28]
+const WARM_X := [-0.411, -0.523, -0.635]
+const ROW_Z := [-0.118, 0.118]
+const COVER_X := -0.224
+const BOARD_POS := Vector3(0.345, 1.0905, -0.01)
+const BOARD_Y := 1.1375
+const BOARD_X := [0.198, 0.066, -0.066, -0.198]
+const TOASTER_POS := Vector3(0.50, COUNTER_Y, -0.355)
+const TOASTER_Y := 1.184
+const TOASTER_X := [0.125, 0.0, -0.125]
+const CRATE_POS := {"breads": Vector3(0.90, COUNTER_Y, -0.33), "meat": Vector3(-0.86, COUNTER_Y, -0.40), "eggs": Vector3(-0.57, COUNTER_Y, -0.40)}
+const CRATES := {"breads": "BreadCrate", "meat": "MeatBox", "eggs": "EggBox"}
+const TOPPING_X := [0.70, 0.815, 0.93, 1.045]
+const TOPPING_Z := [0.25, 0.115, -0.02]
+const ONIONS := "caramelized_onion"
+const ONION_SECONDS := 900.0       ## one big batch for the day
+const BOTTLES_FROM := Vector3(0.29, COUNTER_Y, 0.415)
+const BOTTLE_STEP := 0.094
+const DRINK_X := {"tea": -0.33, "coffee": -0.53, "orange_juice": -0.73, "green_smoothie": -0.92}
+const DRINK_Z := 0.415
+const CUP_STEP := Vector3(0.075, 0.0, -0.085) ## where a full glass waits, from its machine
+const PLATE_POS := Vector3(0.0, 1.084, 0.40)
+const REACH := 62.0                ## pixels between the mouse and a thing
+const STATION_FOV := 64.0          ## vertical, at 16:9
+const EMPTY := {"main": "", "sides": [0.0, 0.0], "down": 0, "rang": [false, false]}
 
 signal cooking_state_updated(state: Dictionary)
 signal hover_changed(caption: String, screen_pos: Vector2) # empty caption = nothing hovered
-
-const MAX_BUN_SLOTS: int = 3
-const TOASTED := Color(0.80, 0.62, 0.46) ## tint of a toasted bun
-const STATION_FOV := 62.0 # vertical, at 16:9
+signal picking(crate: String, kind: String, ids: Array) ## choose one of these, then call pick(); ids = [] closes it
 
 @onready var station_camera: Camera3D = $StationCamera
 @onready var grill_mesh: MeshInstance3D = $GrillMesh
 @onready var board_mesh: MeshInstance3D = $CuttingBoardMesh
 @onready var prompt_label: Label3D = $PromptLabel
-@onready var grill_slots_root: Node3D = $GrillSlots
 @onready var steam_particles: CPUParticles3D = $SteamParticles
-@onready var bun_slot: Node3D = $BunSlot
 
 var current_player: Node3D = null
 var is_active: bool = false
 var default_cam_transform: Transform3D
 
-# 4 Griddle Slots
-var grill_slots: Array[Dictionary] = []
-var grill_sausages: Array[Dictionary] = []
+var grill: Array[Dictionary] = []   ## EMPTY plus {pos, node, dial, sign}
+var warm: Array[Dictionary] = []    ## {main, doneness, pos, node}
+var toaster: Array[Dictionary] = [] ## {bread, left, pos, node, dial}
+var board: Array[Dictionary] = []   ## {build, pos, node}
+var machines: Dictionary = {}       ## drink -> {left, ready, pos, node, cup, dial}; left is -1 while nothing is being made
+var onions: float = -1.0            ## seconds the batch has been on, -1 = not started
+var selected: int = -1              ## place on the board
 
-# 3 Open Bun Assembly Slots on the Spacious Wooden Board + Active Selection Index
-var bun_slots: Array[Dictionary] = []
-var selected_bun_index: int = -1
-var active_bun_selector: Dictionary = {}
-
-# Customer Serving Plate right in front of the customer (+Z edge of counter)
-var served_plate_slot: Dictionary = {}
-var serving_plate_root: Node3D = null
-
-# Tactile 3D Source Props on the Countertop
-var bread_basket_node: Node3D = null
-var sausage_pack_node: Node3D = null
-var pickle_bowl_node: Node3D = null
-var onion_bowl_node: Node3D = null
-var warmer_node: Node3D = null ## only on the counter when customers ask for toasted buns
-var bottle_nodes: Dictionary = {}
-
-# First-Person Chef Forearms, Hands & Slotted Spatula
 var fp_hands: Dictionary = {}
-
 var hovered_action: Dictionary = {}
-
 var status_feedback_msg: String = ""
+
+var _targets: Array[Dictionary] = [] ## things that never move: {type, id, pos, node}
+var _shelf: Node3D
+var _cover: Node3D
+var _selector: Node3D
+var _arrow: Node3D
+var _plate: Node3D
+var _onion_mass: MeshInstance3D
+var _onion_dial: MeshInstance3D
+var _bottles: Dictionary = {}
 var _plates_served: int = 0
-var anim_time: float = 0.0
+var _clock: float = 0.0
+var _next_report: float = 0.0
+var _picking_for_toaster: bool = false
 
 func _ready() -> void:
 	prompt_label.text = "station.enter"
@@ -81,28 +90,25 @@ func _ready() -> void:
 	prompt_label.outline_size = 5
 	prompt_label.position = Vector3(0.0, 1.38, -0.45)
 	
-	# Spacious, wide-angle First-Person Chef Camera looking across the open 2.56m counter
-	station_camera.position = Vector3(0.0, 1.62, -0.82)
+	station_camera.position = Vector3(0.0, 1.86, -1.04)
 	_fit_camera_to_screen()
 	get_viewport().size_changed.connect(_fit_camera_to_screen)
-	station_camera.look_at(Vector3(0.0, 1.18, 0.30), Vector3.UP)
+	station_camera.look_at(to_global(Vector3(0.0, 1.28, 0.12)), Vector3.UP)
 	default_cam_transform = station_camera.transform
 	
 	_setup_soft_steam()
-	_build_spacious_countertop_layout()
-	_build_grill_slot_meshes()
-	_build_assembly_slots()
-	_build_serving_plate()
+	_build_places()
 	_build_fp_hands()
-	fp_hands["root"].visible = false
-	
+	_stock_shelves()
 	reset_station()
 	
-	GameManager.day_ended.connect(func(_s): exit_station())
+	GameManager.day_ended.connect(func(_s: Dictionary) -> void: exit_station())
 	GameManager.state_changed.connect(_on_game_state_changed)
 	GameManager.tickets_changed.connect(_emit_state)
-	GameManager.day_started.connect(func(_day: int, _modifier: Dictionary) -> void: reset_station())
-	GameManager.day_started.connect(func(_day: int, modifier: Dictionary) -> void: warmer_node.visible = modifier.has("toast_bonus"))
+	GameManager.upgrades_changed.connect(_stock_shelves)
+	GameManager.day_started.connect(func(_day: int, _modifier: Dictionary) -> void:
+		_stock_shelves()
+		reset_station())
 	_on_game_state_changed(GameManager.current_state)
 
 func _fit_camera_to_screen() -> void:
@@ -116,160 +122,167 @@ func _fit_camera_to_screen() -> void:
 		station_camera.fov = STATION_FOV
 
 func _setup_soft_steam() -> void:
-	if steam_particles:
-		steam_particles.position = GRILL_POS + Vector3(0.0, 0.10, 0.02)
-		var qm := QuadMesh.new()
-		qm.size = Vector2(0.24, 0.24)
-		qm.material = ProceduralAssets.create_soft_steam_material()
-		steam_particles.mesh = qm
+	steam_particles.position = GRILL_POS + Vector3(0.0, 0.10, 0.02)
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.24, 0.24)
+	qm.material = ProceduralAssets.create_soft_steam_material()
+	steam_particles.mesh = qm
 
-func _build_spacious_countertop_layout() -> void:
+# --- building ---------------------------------------------------------------------------------------
+func _food(object: String, pos: Vector3, size: float = 1.0, parent: Node3D = self) -> MeshInstance3D:
+	var node := ModelLibrary.prop(parent, "food", object, pos)
+	node.scale = Vector3.ONE * size
+	return node
+
+func _holder(pos: Vector3, size: float = ITEM, turn: float = 90.0) -> Node3D:
+	var node := Node3D.new()
+	node.position = pos
+	node.rotation_degrees.y = turn
+	node.scale = Vector3.ONE * size
+	add_child(node)
+	return node
+
+func _dial(pos: Vector3, size: float = 0.042) -> MeshInstance3D:
+	var dial := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * size
+	dial.mesh = quad
+	var mat := ShaderMaterial.new()
+	mat.shader = DIAL
+	mat.render_priority = 2
+	dial.material_override = mat
+	dial.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dial.position = pos
+	dial.visible = false
+	add_child(dial)
+	return dial
+
+func _build_places() -> void:
 	grill_mesh.position = GRILL_POS
-	grill_mesh.mesh = ModelLibrary.mesh("kitchen", "Grill")
-	grill_slots_root.position = Vector3(GRILL_POS.x, GRILL_SAUSAGE_Y, GRILL_POS.z)
+	grill_mesh.mesh = ModelLibrary.mesh("food", "Grill")
+	_cover = _food("GrillCover", GRILL_POS + Vector3(COVER_X, 0, 0))
 	board_mesh.position = BOARD_POS
-	board_mesh.mesh = ModelLibrary.mesh("kitchen", "Board")
-	bun_slot.position = Vector3(BOARD_POS.x, BUN_SLOT_Y, BOARD_POS.z)
+	board_mesh.mesh = ModelLibrary.mesh("food", "Board")
+	for column: float in PLACE_X: # the places under the cover come last
+		for row: float in ROW_Z:
+			var pos := Vector3(GRILL_POS.x + column, FIRE_Y, GRILL_POS.z + row)
+			var sign := Label3D.new()
+			sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			sign.no_depth_test = true
+			sign.render_priority = 4
+			sign.outline_render_priority = 3
+			sign.pixel_size = 0.0009
+			sign.font_size = 30
+			sign.position = pos + Vector3(0, 0.058, 0)
+			add_child(sign)
+			grill.append(EMPTY.duplicate(true).merged({"pos": pos, "node": _holder(pos), "dial": _dial(pos + Vector3(0, 0.058, 0)), "sign": sign}))
+	for column: float in WARM_X:
+		for row: float in ROW_Z:
+			var pos := Vector3(GRILL_POS.x + column, WARM_Y, GRILL_POS.z + row)
+			warm.append({"main": "", "doneness": 0.0, "pos": pos, "node": _holder(pos)})
+	_food("Toaster", TOASTER_POS)
+	for x: float in TOASTER_X:
+		var pos := Vector3(TOASTER_POS.x + x, TOASTER_Y, TOASTER_POS.z)
+		toaster.append({"bread": "", "left": 0.0, "pos": pos, "node": _holder(pos), "dial": _dial(pos + Vector3(0, 0.060, 0))})
+	for x: float in BOARD_X:
+		var pos := Vector3(BOARD_POS.x + x, BOARD_Y, BOARD_POS.z)
+		board.append({"build": Food.new_build(), "pos": pos, "node": _holder(pos)})
 	
-	bread_basket_node = ModelLibrary.prop(self, "kitchen", "BunTray", BUN_TRAY_POS)
-	sausage_pack_node = ModelLibrary.prop(self, "kitchen", "SausagePack", SAUSAGE_PACK_POS, Vector3(0.0, 196.0, 0.0))
-	pickle_bowl_node = ModelLibrary.prop(self, "kitchen", "PicklePan", PICKLE_POS)
-	onion_bowl_node = ModelLibrary.prop(self, "kitchen", "OnionPan", ONION_POS)
-	warmer_node = ModelLibrary.prop(self, "events", "Warmer", WARMER_POS, Vector3(0.0, 180.0, 0.0))
-	warmer_node.scale = Vector3.ONE * 0.86
-	warmer_node.visible = false
-	for sauce_id in BOTTLE_POS:
-		bottle_nodes[sauce_id] = ModelLibrary.prop(self, "kitchen", "Bottle_" + sauce_id, BOTTLE_POS[sauce_id])
+	_selector = Node3D.new()
+	add_child(_selector)
+	ModelLibrary.prop(_selector, "kitchen", "SelectorFrame", Vector3(0.0, -0.028, 0.0), Vector3.ZERO, false).scale = Vector3(0.88, 1, 0.92)
+	_arrow = ModelLibrary.prop(_selector, "kitchen", "SelectorArrow", Vector3(0.0, 0.10, 0.0), Vector3.ZERO, false)
+	
+	ModelLibrary.prop(self, "kitchen", "Plate", PLATE_POS).scale = Vector3.ONE * 0.86
+	_plate = _holder(PLATE_POS + Vector3(0.0, 0.042, 0.0), ITEM, 0.0)
+
+## Puts out what is on the menu.
+func _stock_shelves() -> void:
+	if _shelf:
+		_shelf.queue_free()
+	_shelf = Node3D.new()
+	add_child(_shelf)
+	_targets.clear()
+	_bottles.clear()
+	_cover.visible = GameManager.grill_capacity < grill.size()
+	for crate: String in CRATES:
+		if not _in_crate(crate).is_empty():
+			_target("crate", crate, CRATE_POS[crate] + Vector3(0, 0.06, 0), _food(CRATES[crate], CRATE_POS[crate], 0.78, _shelf))
+	_target("plate", "", PLATE_POS + Vector3(0, 0.03, 0))
+	_target("toaster", "", TOASTER_POS + Vector3(0, 0.06, 0.15))
+	var i := 0
+	for id: String in Food.table("sauces"):
+		if GameManager.menu["sauces"].has(id):
+			var pos: Vector3 = BOTTLES_FROM + Vector3(BOTTLE_STEP * i, 0, 0)
+			_bottles[id] = _food("Bottle_" + id, pos, 0.92, _shelf)
+			_target("sauces", id, pos + Vector3(0, 0.09, 0))
+			i += 1
+	i = 0
+	_onion_mass = null
+	for id: String in Food.table("toppings"):
+		if GameManager.menu["toppings"].has(id):
+			var pos := Vector3(TOPPING_X[i % 4], COUNTER_Y, TOPPING_Z[i / 4])
+			if id == ONIONS:
+				_food("OnionPot", pos, ITEM, _shelf)
+				_onion_mass = _food("OnionMass", pos, ITEM, _shelf)
+				_onion_mass.set_instance_shader_parameter("raw_color", Color(3.0, 2.9, 2.6))
+				if _onion_dial == null:
+					_onion_dial = _dial(pos, 0.050)
+				_onion_dial.position = pos + Vector3(0, 0.12, 0)
+			else:
+				_food("Box_" + id, pos, ITEM, _shelf)
+			_target("toppings", id, pos + Vector3(0, 0.03, 0))
+			i += 1
+	for id: String in DRINK_X:
+		if GameManager.menu["drinks"].has(id):
+			var pos := Vector3(DRINK_X[id], COUNTER_Y, DRINK_Z)
+			_food("Machine_" + id, pos, 0.90, _shelf)
+			_target("drinks", id, pos + Vector3(0, 0.08, 0))
+			if not machines.has(id):
+				var cup := _holder(pos + CUP_STEP + Vector3(0, 0.047 * 0.72, 0), 0.72, 200.0)
+				FoodArt.lay_out(cup, {"drink": id})
+				cup.visible = false
+				machines[id] = {"left": -1.0, "ready": false, "pos": pos, "cup": cup, "dial": _dial(pos + Vector3(0, 0.29, 0), 0.050)}
+	_refresh_onions()
+
+func _target(type: String, id: String, pos: Vector3, node: Node3D = null) -> void:
+	_targets.append({"type": type, "id": id, "pos": pos, "node": node})
+
+## What a crate holds: breads, meat, or the eggs, cheese and fruit for breakfast.
+func _in_crate(crate: String) -> Array:
+	if crate == "breads":
+		return Food.table("breads").keys().filter(func(id: String) -> bool: return GameManager.menu["breads"].has(id))
+	return Food.table("mains").keys().filter(func(id: String) -> bool: return GameManager.menu["mains"].has(id) and (Food.main(id).get("family", "") == "sausage") == (crate == "meat"))
 
 func _build_fp_hands() -> void:
 	var root := Node3D.new()
 	add_child(root)
-	var left := ModelLibrary.prop(root, "kitchen", "HandL", Vector3(0.24, 1.18, -0.32), Vector3(10.0, -14.0, 6.0), false)
-	var right := ModelLibrary.prop(root, "kitchen", "HandR", Vector3(-0.22, 1.235, -0.30), Vector3(-2.0, 10.0, -4.0), false)
+	var left := ModelLibrary.prop(root, "kitchen", "HandL", Vector3(0.14, 1.16, -0.50), Vector3(10.0, -14.0, 6.0), false)
+	var right := ModelLibrary.prop(root, "kitchen", "HandR", Vector3(-0.16, 1.22, -0.44), Vector3(-2.0, 10.0, -4.0), false)
+	for hand in [left, right]:
+		hand.scale = Vector3.ONE * 0.86
 	fp_hands = {"root": root, "left_hand": left, "right_hand": right, "left_rest": left.position, "right_rest": right.position}
 	root.visible = false
 
-## A sausage with its own material copy, so each one browns at its own pace.
-func _create_sausage(parent: Node3D, pos: Vector3, rot_deg: Vector3 = Vector3.ZERO, scl: float = 1.0) -> Dictionary:
-	var mi := ModelLibrary.prop(parent, "kitchen", "Sausage", pos, rot_deg)
-	mi.scale = Vector3.ONE * scl
-	var mat := ModelLibrary.material("Sausage").duplicate() as ShaderMaterial
-	mi.material_override = mat
-	mi.visible = false
-	return {"root": mi, "shader_mat": mat}
-
-func _create_hotdog_slot_rig(parent: Node3D, pos: Vector3, slot_scale: Vector3, rot_y: float = 90.0) -> Dictionary:
-	var slot_root := Node3D.new()
-	slot_root.position = pos
-	slot_root.rotation_degrees = Vector3(0.0, rot_y, 0.0)
-	slot_root.scale = slot_scale
-	parent.add_child(slot_root)
-	
-	var bun := ModelLibrary.prop(slot_root, "kitchen", "Bun")
-	var seeds := ModelLibrary.prop(bun, "kitchen", "BunSeeds", Vector3.ZERO, Vector3.ZERO, false)
-	bun.visible = false
-	var toppings := {}
-	for part in ["Sauce_mustard", "Sauce_ketchup", "Sauce_mayo", "Sauce_bbq", "Pickles", "Onions"]:
-		toppings[part] = ModelLibrary.prop(slot_root, "kitchen", part, Vector3.ZERO, Vector3.ZERO, false)
-		toppings[part].visible = false
-	
-	return {
-		"root": slot_root,
-		"base_pos": pos,
-		"bun_rig": {"root": bun, "seeds_root": seeds},
-		"sausage_rig": _create_sausage(slot_root, Vector3(0.0, 0.025, 0.0)),
-		"mustard_wave": toppings["Sauce_mustard"],
-		"ketchup_wave": toppings["Sauce_ketchup"],
-		"mayo_wave": toppings["Sauce_mayo"],
-		"bbq_wave": toppings["Sauce_bbq"],
-		"pickles_rig": toppings["Pickles"],
-		"onions_rig": toppings["Onions"],
-		"has_bun": false,
-		"toasted": false,
-		"toasting": 0.0, # seconds left on the warmer
-		"bun_type": "classic",
-		"sausage_doneness": -1.0,
-		"protein_type": "beef_frank",
-		"sauces": [],
-		"garnishes": []
-	}
-
-func _build_assembly_slots() -> void:
-	bun_slots.clear()
-	# 3 buns side by side on the board, 0.15 m apart
-	var x_offsets := [0.15, 0.0, -0.15]
-	for i in range(MAX_BUN_SLOTS):
-		bun_slots.append(_create_hotdog_slot_rig(bun_slot, Vector3(x_offsets[i], 0.0, 0.0), Vector3(0.80, 0.82, 0.72), 90.0))
-	
-	# Glowing frame + bobbing arrow around the hot dog being worked on
-	var sel := Node3D.new()
-	bun_slot.add_child(sel)
-	ModelLibrary.prop(sel, "kitchen", "SelectorFrame", Vector3(0.0, -0.049, 0.0), Vector3.ZERO, false)
-	var arrow := ModelLibrary.prop(sel, "kitchen", "SelectorArrow", Vector3(0.0, 0.10, 0.0), Vector3.ZERO, false)
-	active_bun_selector = {"root": sel, "arrow": arrow}
-	sel.visible = false
-
-func _build_grill_slot_meshes() -> void:
-	grill_slots.clear()
-	grill_sausages.clear()
-	# 4 well-spaced parallel grill slots so each sausage is easy to click individually
-	for x in [0.21, 0.07, -0.07, -0.21]:
-		grill_sausages.append(_create_sausage(grill_slots_root, Vector3(x, 0.0, 0.0), Vector3(0.0, 90.0, 0.0), 0.90))
-		grill_slots.append({
-			"active": false,
-			"progress": 0.0,
-			"protein_type": "beef_frank",
-			"chime_played": false
-		})
-
-func _build_serving_plate() -> void:
-	# Customer serving plate on the front-center counter (click to serve the selected hot dog)
-	serving_plate_root = Node3D.new()
-	serving_plate_root.position = PLATE_POS
-	add_child(serving_plate_root)
-	ModelLibrary.prop(serving_plate_root, "kitchen", "Plate")
-	served_plate_slot = _create_hotdog_slot_rig(serving_plate_root, Vector3(0.0, 0.042, 0.0), Vector3(0.86, 0.86, 0.82), 0.0)
-
-func clear_served_plate() -> void:
-	_clear_single_slot(served_plate_slot)
-
+# --- coming and going -------------------------------------------------------------------------------
 func _on_game_state_changed(new_state: GameManager.GameState) -> void:
-	if new_state == GameManager.GameState.MAIN_MENU:
+	if new_state == GameManager.GameState.MAIN_MENU: # a still life
 		prompt_label.visible = false
-		warmer_node.visible = false
+		fp_hands["root"].visible = false
 		hover_changed.emit("", Vector2.ZERO)
-		if not active_bun_selector.is_empty():
-			active_bun_selector["root"].visible = false
-		if not fp_hands.is_empty():
-			fp_hands["root"].visible = false
-		for i in range(grill_sausages.size()):
-			grill_sausages[i]["root"].visible = (i < 3)
-			_update_sausage_visual(grill_sausages[i], 0.92, "beef_frank")
-		for i in range(bun_slots.size()):
-			bun_slots[i]["bun_rig"]["root"].visible = (i < 2)
-			bun_slots[i]["sausage_rig"]["root"].visible = (i == 0)
-			if i == 0:
-				_update_sausage_visual(bun_slots[i]["sausage_rig"], 0.95, "beef_frank")
-				bun_slots[i]["mustard_wave"].visible = true
-		if steam_particles:
-			steam_particles.emitting = true
+		picking.emit("", "", [])
+		reset_station()
+		for i in [0, 2, 4, 5]:
+			_put_on_grill(i, "beef_frank", 0.95)
+		for i in 2:
+			board[i]["build"] = Food.new_build("classic").merged({"main": "beef_frank" if i == 0 else "", "doneness": 1.0, "sauces": ["mustard"] if i == 0 else []}, true)
+			_refresh_board(i)
+		steam_particles.emitting = true
 	elif new_state == GameManager.GameState.GAMEPLAY_ROAM and not is_active:
 		prompt_label.visible = true
 		hover_changed.emit("", Vector2.ZERO)
-		if not active_bun_selector.is_empty():
-			active_bun_selector["root"].visible = false
-		if not fp_hands.is_empty():
-			fp_hands["root"].visible = false
-		var any_active := false
-		for i in range(grill_slots.size()):
-			grill_sausages[i]["root"].visible = grill_slots[i]["active"]
-			if grill_slots[i]["active"]:
-				any_active = true
-		for slot in bun_slots:
-			_refresh_slot_visuals(slot)
-		_refresh_slot_visuals(served_plate_slot)
-		if steam_particles:
-			steam_particles.emitting = any_active
+		fp_hands["root"].visible = false
+		_show_selection()
 
 func interact(player: Node3D) -> void:
 	if is_active or GameManager.current_state != GameManager.GameState.GAMEPLAY_ROAM:
@@ -290,19 +303,17 @@ func enter_station() -> void:
 	var tween := create_tween()
 	tween.tween_property(station_camera, "global_transform", target_global, 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	
-	if not fp_hands.is_empty():
-		fp_hands["root"].visible = true
-	_update_selected_bun_visual()
-	
+	fp_hands["root"].visible = true
 	GameManager.is_cooking_station_active = true
 	GameManager.change_state(GameManager.GameState.GAMEPLAY_COOKING)
+	_show_selection()
 	_emit_state()
 
 ## Out of the picture while the chef is seen from outside, and back again.
 func leave_stage(gone: bool) -> void:
 	fp_hands["root"].visible = not gone and is_active
 	hover_changed.emit("", Vector2.ZERO)
-	_update_selected_bun_visual()
+	_show_selection()
 	if not gone and is_active:
 		station_camera.make_current()
 
@@ -317,10 +328,9 @@ func exit_station() -> void:
 	is_active = false
 	prompt_label.visible = true
 	hover_changed.emit("", Vector2.ZERO)
-	if not active_bun_selector.is_empty():
-		active_bun_selector["root"].visible = false
-	if not fp_hands.is_empty():
-		fp_hands["root"].visible = false
+	picking.emit("", "", [])
+	fp_hands["root"].visible = false
+	_show_selection()
 	station_camera.transform = default_cam_transform
 	if current_player:
 		current_player.spring_arm.get_node("Camera3D").make_current()
@@ -330,246 +340,528 @@ func exit_station() -> void:
 	if GameManager.current_state == GameManager.GameState.GAMEPLAY_COOKING:
 		GameManager.change_state(GameManager.GameState.GAMEPLAY_ROAM)
 
+func reset_station() -> void:
+	for place in grill:
+		_clear_place(place)
+	for place in warm:
+		place["main"] = ""
+		_clear_node(place["node"])
+	for place in toaster:
+		place["bread"] = ""
+		_clear_node(place["node"])
+		place["dial"].visible = false
+	for i in board.size():
+		board[i]["build"] = Food.new_build()
+		_refresh_board(i)
+	for id: String in machines:
+		machines[id]["left"] = -1.0
+		machines[id]["ready"] = false
+		machines[id]["cup"].visible = false
+		machines[id]["dial"].visible = false
+	_clear_node(_plate)
+	# A day that goes on after a break: the onions were put on in the morning, and some sausages are waiting
+	onions = -1.0
+	if GameManager.day_part > 0 and GameManager.is_day_active:
+		onions = GameManager.day_part * GameManager.PART_SECONDS
+		var sausages: Array = GameManager.menu["mains"].filter(func(id: String) -> bool: return Food.main(id).get("family", "") == "sausage")
+		for i in 4:
+			_keep_warm(warm[i], sausages[i % sausages.size()], 1.0)
+			_put_on_grill(i, sausages[(i + 4) % sausages.size()], 0.0)
+			grill[i]["sides"] = [1.0, 0.25 * i]
+			grill[i]["down"] = 1
+			grill[i]["rang"] = [true, false]
+	_refresh_onions()
+	AudioManager.set_sizzle_active(false)
+	selected = -1
+	_picking_for_toaster = false
+	status_feedback_msg = ""
+	_show_selection()
+	_tell_kitchen()
+	_emit_state()
+
+func _clear_node(node: Node3D) -> void:
+	for child in node.get_children():
+		node.remove_child(child)
+		child.queue_free()
+
+# --- mouse and keys ---------------------------------------------------------------------------------
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_active or GameManager.show_running or GameManager.current_state != GameManager.GameState.GAMEPLAY_COOKING:
 		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		picking.emit("", "", [])
 		_update_hovered_object()
 		if not hovered_action.is_empty():
-			_execute_hovered_action(hovered_action)
+			click(hovered_action, event.button_index == MOUSE_BUTTON_RIGHT)
 			get_viewport().set_input_as_handled()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_F:
-			_animate_hand_to(false, Vector3(0.0, 1.15, 0.48))
-			ui_serve_order()
+			serve()
 		elif event.keycode == KEY_TAB:
-			_cycle_selected_bun()
+			_select_next()
 
-func _cycle_selected_bun() -> void:
-	var active_indices: Array[int] = []
-	for i in range(bun_slots.size()):
-		if bun_slots[i]["has_bun"]:
-			active_indices.append(i)
-	if active_indices.is_empty():
-		selected_bun_index = -1
-	else:
-		var pos_in_list := active_indices.find(selected_bun_index)
-		selected_bun_index = active_indices[(pos_in_list + 1) % active_indices.size()]
-		AudioManager.play_ui_click()
-	_update_selected_bun_visual()
-	_emit_state()
-
-func _ensure_valid_selected_bun() -> void:
-	if selected_bun_index >= 0 and selected_bun_index < bun_slots.size() and bun_slots[selected_bun_index]["has_bun"]:
-		return
-	selected_bun_index = -1
-	for i in range(bun_slots.size()):
-		if bun_slots[i]["has_bun"]:
-			selected_bun_index = i
-			return
-
-func _update_selected_bun_visual() -> void:
-	_ensure_valid_selected_bun()
-	for i in range(bun_slots.size()):
-		var slot: Dictionary = bun_slots[i]
-		var base_p: Vector3 = slot["base_pos"]
-		if i == selected_bun_index and slot["has_bun"]:
-			slot["root"].position = base_p + Vector3(0.0, 0.006, 0.0)
-			slot["root"].scale = Vector3(0.84, 0.86, 0.76)
-		else:
-			slot["root"].position = base_p
-			slot["root"].scale = Vector3(0.80, 0.82, 0.72)
-		slot["root"].rotation_degrees.y = 90.0
-		if slot["toasting"] > 0.0:
-			slot["root"].position = WARMER_POS + Vector3(0.0, WARMER_TOP, 0.0) - bun_slot.position
-			slot["root"].rotation_degrees.y = 0.0
-			
-	if not active_bun_selector.is_empty():
-		if is_active and selected_bun_index >= 0 and selected_bun_index < bun_slots.size() and bun_slots[selected_bun_index]["has_bun"]:
-			active_bun_selector["root"].visible = true
-			var b_pos: Vector3 = bun_slots[selected_bun_index]["base_pos"]
-			active_bun_selector["root"].position = b_pos
-		else:
-			active_bun_selector["root"].visible = false
-
-func _get_dynamic_candidates() -> Array[Dictionary]:
-	var list: Array[Dictionary] = []
-	# 1. Sleek Bakery Bun Tray (Left of Cutting Board)
-	list.append({
-		"type": "basket",
-		"pos": BUN_TRAY_POS + Vector3(0.0, 0.06, 0.0),
-		"node": bread_basket_node,
-		"label": tr("hover.bun_tray")
-	})
-	# 2. Compact Butcher Sausage Pack (Near-Right empty counter corner close to Chef!)
-	list.append({
-		"type": "sausage_pack",
-		"pos": SAUSAGE_PACK_POS + Vector3(0.0, 0.05, 0.0),
-		"node": sausage_pack_node,
-		"label": tr("hover.sausage_pack")
-	})
-	# 3. Individual Sausages on the Grill (or Empty Grill if none active)
-	var any_grill_sausage := false
-	for i in range(grill_slots.size()):
-		if grill_slots[i]["active"]:
-			any_grill_sausage = true
-			var p: float = float(grill_slots[i]["progress"])
-			var s_node: Node3D = grill_sausages[i]["root"]
-			var s_world_local: Vector3 = grill_slots_root.position + s_node.position
-			var status_txt := tr("hover.sausage_ready" if p >= 0.50 else "hover.sausage_cooking").format({"percent": roundi(p * 100.0)})
-			list.append({
-				"type": "grill_sausage",
-				"index": i,
-				"pos": s_world_local,
-				"node": s_node,
-				"label": status_txt
-			})
-	if not any_grill_sausage:
-		list.append({
-			"type": "sausage_pack",
-			"pos": GRILL_POS + Vector3(0.0, 0.06, 0.0),
-			"node": null,
-			"label": tr("hover.grill")
-		})
-	# 4. Individual Buns on the Center Wooden Prep Board (Click to select which hot dog you're working on!)
-	for i in range(bun_slots.size()):
-		if bun_slots[i]["has_bun"]:
-			var b_node: Node3D = bun_slots[i]["root"]
-			var b_local: Vector3 = bun_slot.position + (b_node.position if bun_slots[i]["toasting"] > 0.0 else bun_slots[i]["base_pos"] as Vector3)
-			var is_sel := (i == selected_bun_index)
-			var lbl := tr("hover.bun_selected" if is_sel else "hover.bun_select").format({"number": i + 1})
-			list.append({
-				"type": "select_bun",
-				"index": i,
-				"pos": b_local + Vector3(0.0, 0.04, 0.0),
-				"node": b_node,
-				"label": lbl
-			})
-	if warmer_node.visible and _toasting_index() == -1:
-		list.append({
-			"type": "warmer",
-			"pos": WARMER_POS + Vector3(0.0, 0.06, 0.0), "node": warmer_node,
-			"label": tr("hover.warmer")
-		})
-	# 5. Squeeze Bottles on the Counter (Left: Ketchup & Mustard | Right: Mayo & BBQ)
-	list.append({
-		"type": "sauce", "sauce_id": "ketchup",
-		"pos": BOTTLE_POS["ketchup"] + Vector3(0.0, 0.12, 0.0), "node": bottle_nodes.get("ketchup"),
-		"label": tr("hover.ketchup")
-	})
-	list.append({
-		"type": "sauce", "sauce_id": "mustard",
-		"pos": BOTTLE_POS["mustard"] + Vector3(0.0, 0.12, 0.0), "node": bottle_nodes.get("mustard"),
-		"label": tr("hover.mustard")
-	})
-	list.append({
-		"type": "sauce", "sauce_id": "mayo",
-		"pos": BOTTLE_POS["mayo"] + Vector3(0.0, 0.12, 0.0), "node": bottle_nodes.get("mayo"),
-		"label": tr("hover.mayo")
-	})
-	list.append({
-		"type": "sauce", "sauce_id": "bbq",
-		"pos": BOTTLE_POS["bbq"] + Vector3(0.0, 0.12, 0.0), "node": bottle_nodes.get("bbq"),
-		"label": tr("hover.bbq")
-	})
-	# 6. Close, Tilted Pickle & Onion Prep Containers on the Left Side
-	list.append({
-		"type": "garnish", "garnish_id": "pickles",
-		"pos": PICKLE_POS + Vector3(0.0, 0.06, 0.0), "node": pickle_bowl_node,
-		"label": tr("hover.pickles")
-	})
-	list.append({
-		"type": "garnish", "garnish_id": "caramelized_onion",
-		"pos": ONION_POS + Vector3(0.0, 0.06, 0.0), "node": onion_bowl_node,
-		"label": tr("hover.caramelized_onion")
-	})
-	# 7. Customer Serving Plate at Front-Center (Clear View of Customer!)
-	list.append({
-		"type": "serve_plate",
-		"pos": PLATE_POS + Vector3(0.0, 0.04, 0.0), "node": serving_plate_root,
-		"label": tr("hover.plate")
-	})
+## Everything that can be clicked: {type, id or index, pos}
+func targets() -> Array[Dictionary]:
+	var list := _targets.duplicate()
+	for i in GameManager.grill_capacity:
+		list.append({"type": "grill", "index": i, "pos": grill[i]["pos"] + Vector3(0, 0.02, 0)})
+	for i in warm.size():
+		if warm[i]["main"]:
+			list.append({"type": "warm", "index": i, "pos": warm[i]["pos"] + Vector3(0, 0.02, 0)})
+	for i in toaster.size():
+		list.append({"type": "toaster", "index": i, "pos": toaster[i]["pos"] + Vector3(0, 0.01, 0)})
+	for i in board.size():
+		if board[i]["build"]["bread"]:
+			list.append({"type": "board", "index": i, "pos": board[i]["pos"] + Vector3(0, 0.02, 0)})
 	return list
 
 func _update_hovered_object() -> void:
-	if not is_active or not station_camera or get_viewport().gui_get_hovered_control() != null: # answering a customer
-		hovered_action = {}
+	hovered_action = {}
+	if not is_active or get_viewport().gui_get_hovered_control() != null: # answering a customer
 		hover_changed.emit("", Vector2.ZERO)
 		return
-		
-	var mouse_pos := get_viewport().get_mouse_position()
-	var candidates := _get_dynamic_candidates()
-	var best_cand: Dictionary = {}
-	var best_dist := 95.0
-	
-	for c in candidates:
-		var w_pos: Vector3 = to_global(c["pos"])
-		if not station_camera.is_position_behind(w_pos):
-			var screen_pt := station_camera.unproject_position(w_pos)
-			var d := mouse_pos.distance_to(screen_pt)
-			if d < best_dist:
-				best_dist = d
-				best_cand = c
-				
-	hovered_action = best_cand
+	var mouse := get_viewport().get_mouse_position()
+	var nearest := REACH
+	for target in targets():
+		var at := to_global(target["pos"])
+		if not station_camera.is_position_behind(at):
+			var away := mouse.distance_to(station_camera.unproject_position(at))
+			if away < nearest:
+				nearest = away
+				hovered_action = target
 	if hovered_action.is_empty():
 		hover_changed.emit("", Vector2.ZERO)
 	else:
-		var anchor := to_global((hovered_action["pos"] as Vector3) + Vector3(0.0, 0.14, 0.0))
-		hover_changed.emit(String(hovered_action["label"]), station_camera.unproject_position(anchor))
+		hover_changed.emit(caption(hovered_action), station_camera.unproject_position(to_global(hovered_action["pos"] + Vector3(0.0, 0.14, 0.0))))
 
-func _execute_hovered_action(act: Dictionary) -> void:
-	var t := String(act.get("type", ""))
-	var p: Vector3 = act.get("pos", Vector3.ZERO)
-	match t:
-		"basket":
-			_animate_hand_to(false, p)
-			var b_type := "sesame" if (GameManager.unlocked_buns.has("sesame") and Input.is_key_pressed(KEY_SHIFT)) else "classic"
-			ui_take_bun(b_type)
-		"sausage_pack":
-			_animate_hand_to(true, p)
-			var p_type := "smoked_artisan" if GameManager.unlocked_proteins.has("smoked_artisan") else "beef_frank"
-			ui_place_sausage(p_type)
-		"grill_sausage":
-			_animate_hand_to(true, p)
-			var g_idx: int = int(act.get("index", 0))
-			_transfer_specific_grill_sausage(g_idx)
-		"warmer":
-			_animate_hand_to(false, p)
-			ui_toast_bun()
-		"select_bun":
-			_animate_hand_to(false, p)
-			var b_idx: int = int(act.get("index", 0))
-			if selected_bun_index == b_idx and float(bun_slots[b_idx]["sausage_doneness"]) < 0.0:
-				# If clicking the already-selected empty bun, transfer best cooked sausage from grill if ready!
-				_try_transfer_cooked_sausage_to_selected(0.50)
-			else:
-				selected_bun_index = b_idx
+func _name(kind: String, id: String) -> String:
+	return tr(Food.name_key(kind, id))
+
+func caption(target: Dictionary) -> String:
+	var id: String = target.get("id", "")
+	var i: int = target.get("index", -1)
+	match target["type"]:
+		"crate": return tr("hover.crate." + id)
+		"plate": return tr("hover.plate" if selected >= 0 else "hover.plate.empty")
+		"sauces": return tr("hover.sauce").format({"name": _name("sauces", id)})
+		"toppings":
+			if id == ONIONS and onions < ONION_SECONDS:
+				return tr("hover.onions") if onions < 0.0 else tr("hover.onions.cooking").format({"minutes": ceili((ONION_SECONDS - onions) / 60.0)})
+			return tr("hover.topping").format({"name": _name("toppings", id)})
+		"drinks":
+			var machine: Dictionary = machines[id]
+			return tr("hover.drink.ready" if machine["ready"] else "hover.drink.making" if machine["left"] >= 0.0 else "hover.drink").format({"name": _name("drinks", id)})
+		"toaster":
+			if i == -1 or toaster[i]["bread"].is_empty():
+				return tr("hover.toaster")
+			return tr("hover.toaster.ready" if toaster[i]["left"] <= 0.0 else "hover.toaster.busy").format({"name": _name("breads", toaster[i]["bread"]), "seconds": ceili(toaster[i]["left"])})
+		"warm": return tr("hover.warm").format({"name": _name("mains", warm[i]["main"])})
+		"board": return tr("hover.board.selected" if i == selected else "hover.board").format({"name": dish_name(board[i]["build"])})
+		"grill":
+			var place := grill[i]
+			if place["main"].is_empty():
+				return tr("hover.grill")
+			var facts := {"name": _name("mains", place["main"]), "percent": roundi(minf(place["sides"][place["down"]], 1.0) * 100.0)}
+			if _wants_flip(place):
+				return tr("hover.grill.flip").format(facts)
+			if place["sides"][place["down"]] < 0.85:
+				return tr("hover.grill.cooking").format(facts)
+			return tr("hover.grill." + Food.quality(_doneness(place))).format(facts)
+	return ""
+
+## "Sesame bun with Chicken", "Menemen" ...
+func dish_name(build: Dictionary) -> String:
+	if Food.bread(build["bread"]).get("plate", false):
+		return _name("mains", build["main"])
+	if build["main"].is_empty():
+		return _name("breads", build["bread"])
+	return tr("board.dish").format({"bread": _name("breads", build["bread"]), "main": _name("mains", build["main"])})
+
+func click(target: Dictionary, right: bool = false) -> void:
+	status_feedback_msg = ""
+	var type: String = target["type"]
+	var i: int = target.get("index", -1)
+	_animate_hand_to(type in ["grill", "warm", "drinks"] or target.get("id", "") in ["meat", "eggs"], target["pos"])
+	if right:
+		match type:
+			"grill": _set_aside(i)
+			"warm": _clear_warm(i)
+			"board": _throw_away(i)
+	else:
+		match type:
+			"crate": _open_crate(target["id"])
+			"grill": use_grill(i)
+			"warm": use_warm(i)
+			"toaster": use_toaster(i)
+			"board":
+				selected = i
 				AudioManager.play_ui_click()
-				_update_selected_bun_visual()
-				_emit_state()
-		"sauce":
-			var s_id := String(act.get("sauce_id", "mustard"))
-			_animate_hand_to(s_id == "mayo" or s_id == "bbq", p)
-			_animate_bottle_squirt(s_id)
-			ui_add_sauce(s_id)
-		"garnish":
-			var g_id := String(act.get("garnish_id", "pickles"))
-			_animate_hand_to(false, p)
-			ui_add_garnish(g_id)
-		"serve_plate":
-			_animate_hand_to(false, p)
-			ui_serve_order()
+			"sauces", "toppings": add_extra(type, target["id"])
+			"drinks": use_drink(target["id"])
+			"plate": serve()
+	_show_selection()
+	_emit_state()
 
-func _animate_hand_to(is_right_hand: bool, target_local_pos: Vector3) -> void:
-	if fp_hands.is_empty():
+func _say(key: String, facts: Dictionary = {}) -> void:
+	status_feedback_msg = tr(key).format(facts)
+
+# --- crates -----------------------------------------------------------------------------------------
+func _open_crate(crate: String, for_toaster: bool = false) -> void:
+	_picking_for_toaster = for_toaster
+	var ids := _in_crate(crate)
+	if ids.size() == 1:
+		pick(crate, ids[0])
+	else:
+		AudioManager.play_ui_click()
+		picking.emit(crate, "breads" if crate == "breads" else "mains", ids)
+
+func pick(crate: String, id: String) -> void:
+	status_feedback_msg = ""
+	if crate != "breads":
+		take_main(id)
+	elif _picking_for_toaster:
+		_toast(id)
+	else:
+		take_bread(id)
+	_show_selection()
+	_emit_state()
+
+func take_bread(id: String) -> bool:
+	return _put_on_board(Food.new_build(id))
+
+## From the crate to where it goes: the grill, or straight to the board when there is nothing to cook.
+func take_main(id: String) -> bool:
+	if not Food.main(id).has("seconds"):
+		return _put_together(id, -1.0)
+	for i in GameManager.grill_capacity:
+		if grill[i]["main"].is_empty():
+			_put_on_grill(i, id, 0.0)
+			AudioManager.play_ui_click()
+			return true
+	_say("feedback.grill_full")
+	return false
+
+# --- grill and warm zone ----------------------------------------------------------------------------
+func _put_on_grill(i: int, id: String, side: float) -> void:
+	var place := grill[i]
+	_clear_place(place)
+	place["main"] = id
+	place["sides"] = [side, side]
+	place["rang"] = [side > 0.0, side > 0.0]
+	_lay_main(place["node"], id, side, place["pos"])
+	_tell_kitchen()
+
+func _lay_main(node: Node3D, id: String, heat: float, pos: Vector3) -> void:
+	_clear_node(node)
+	var in_pan: bool = Food.main(id).get("pan", false)
+	node.scale = Vector3.ONE * (PAN if in_pan else ITEM)
+	node.position = pos + Vector3(0, PAN_LIFT if in_pan else 0.0, 0)
+	node.rotation_degrees.x = 0.0
+	if in_pan:
+		ModelLibrary.prop(node, "food", "Bread_pan")
+	FoodArt.add_main(node, id, 0.0, heat).name = "Main"
+
+func _clear_place(place: Dictionary) -> void:
+	place.merge(EMPTY.duplicate(true), true)
+	_clear_node(place["node"])
+	place["dial"].visible = false
+	place["sign"].text = ""
+
+func _doneness(place: Dictionary) -> float:
+	return Food.doneness(place["main"], place["sides"])
+
+func _wants_flip(place: Dictionary) -> bool:
+	return Food.main(place["main"]).get("flip", false) and place["sides"][place["down"]] >= 0.85 and place["sides"][1 - place["down"]] < 0.5
+
+func use_grill(i: int) -> void:
+	var place := grill[i]
+	if place["main"].is_empty(): # an empty place: what is there to cook?
+		_open_crate("meat")
 		return
+	var id: String = place["main"]
+	var down: int = place["down"]
+	if place["sides"][down] < 0.5:
+		_say("feedback.raw", {"name": _name("mains", id)})
+	elif Food.main(id).get("flip", false) and place["sides"][1 - down] < 0.5:
+		_flip(place)
+	elif _put_together(id, _doneness(place), false):
+		_clear_place(place)
+		_tell_kitchen()
+	elif _set_aside(i): # no bread waiting for it: it keeps in the warm zone
+		_say("feedback.set_aside", {"name": _name("mains", id)})
+
+func _flip(place: Dictionary) -> void:
+	place["down"] = 1 - place["down"]
+	# Up in the air, half a turn about its own middle, and down again
+	var food: MeshInstance3D = place["node"].get_node("Main")
+	var size := Basis.from_scale(FoodArt.main_scale(place["main"]))
+	var middle: Vector3 = size * food.get_aabb().get_center()
+	var from := 0.0 if place["down"] == 1 else PI
+	food.create_tween().tween_method(func(t: float) -> void:
+		var turn := Basis(Vector3.RIGHT, from + PI * t)
+		food.transform = Transform3D(turn * size, middle - turn * middle + Vector3(0, sin(PI * t) * 0.13, 0)), 0.0, 1.0, 0.28)
+	AudioManager.play_sauce_squirt()
+
+## To the warm zone, or into the bin if it is burnt.
+func _set_aside(i: int) -> bool:
+	var place := grill[i]
+	if place["main"].is_empty():
+		return false
+	var done := _doneness(place)
+	if done > 1.8:
+		_say("feedback.binned", {"name": _name("mains", place["main"])})
+		_clear_place(place)
+		_tell_kitchen()
+		AudioManager.play_bun_open()
+		return true
+	if done < 0.85:
+		_say("feedback.raw", {"name": _name("mains", place["main"])})
+		return false
+	for shelf in warm:
+		if shelf["main"].is_empty():
+			_keep_warm(shelf, place["main"], done)
+			_clear_place(place)
+			_tell_kitchen()
+			AudioManager.play_bun_open()
+			return true
+	_say("feedback.warm_full")
+	return false
+
+func _keep_warm(shelf: Dictionary, id: String, done: float) -> void:
+	shelf["main"] = id
+	shelf["doneness"] = done
+	_lay_main(shelf["node"], id, done, shelf["pos"])
+
+func use_warm(i: int) -> void:
+	if _put_together(warm[i]["main"], warm[i]["doneness"]):
+		_clear_warm(i)
+
+func _clear_warm(i: int) -> void:
+	warm[i]["main"] = ""
+	_clear_node(warm[i]["node"])
+	_tell_kitchen()
+
+## Lets customers see what there is, see crowd.gd.
+func _tell_kitchen() -> void:
+	var mains := {}
+	for place in grill + warm:
+		if place["main"]:
+			mains[place["main"]] = mains.get(place["main"], 0) + 1
+	GameManager.kitchen = {"mains": mains, "onions": onions >= ONION_SECONDS}
+
+# --- toaster ----------------------------------------------------------------------------------------
+func use_toaster(i: int) -> void:
+	if i != -1 and toaster[i]["bread"]:
+		if toaster[i]["left"] > 0.0:
+			_say("feedback.toasting")
+		elif _put_on_board(Food.new_build(toaster[i]["bread"]).merged({"toasted": true}, true)):
+			toaster[i]["bread"] = ""
+			_clear_node(toaster[i]["node"])
+		return
+	var build := _selected_build()
+	if build.is_empty() or build["toasted"] or Food.bread(build["bread"]).get("plate", false) or build["main"] or build["sauces"] + build["toppings"]:
+		_open_crate("breads", true)
+	elif _toast(build["bread"]):
+		_clear_board(selected)
+
+func _toast(id: String) -> bool:
+	for place in toaster:
+		if place["bread"].is_empty():
+			place["bread"] = id
+			place["left"] = float(Food.bread(id)["seconds"])
+			FoodArt.lay_out(place["node"], Food.new_build(id))
+			AudioManager.play_bun_open()
+			return true
+	_say("feedback.toaster_full")
+	return false
+
+# --- board ------------------------------------------------------------------------------------------
+func _selected_build() -> Dictionary:
+	return board[selected]["build"] if selected != -1 else {}
+
+func _put_on_board(build: Dictionary) -> bool:
+	for i in board.size():
+		if board[i]["build"]["bread"].is_empty():
+			board[i]["build"] = build
+			selected = i
+			_refresh_board(i)
+			_show_selection()
+			AudioManager.play_bun_open()
+			return true
+	_say("feedback.board_full")
+	return false
+
+## Food comes on its own plate, or goes onto a bread that is waiting: one that makes an open order, the selected one, or any bun for a sausage.
+func _put_together(id: String, done: float, explain: bool = true) -> bool:
+	var plate: String = Food.main(id).get("on", "")
+	if plate:
+		return _put_on_board(Food.new_build(plate).merged({"main": id, "doneness": done}, true))
+	var best := -1
+	var best_value := -1.0
+	for i in board.size():
+		var build: Dictionary = board[i]["build"]
+		if build["bread"].is_empty() or build["main"]:
+			continue
+		var value := float(GameManager.best_match(build.merged({"main": id, "doneness": done}, true)).get("score", 0.0))
+		if value == 0.0 and not (Food.bread(build["bread"]).get("family", "") == "bun" and Food.main(id).get("family", "") == "sausage") and not (explain and i == selected):
+			continue # halloumi does not go into somebody's omelette wrap, unless the chef insists
+		if _meant_for_another(build, id) and not (explain and i == selected):
+			continue # somebody's bun, already dressed, waiting for a different sausage
+		value += 0.3 if i == selected else 0.0
+		if value > best_value:
+			best_value = value
+			best = i
+	if best == -1:
+		if explain:
+			_say("feedback.no_bread")
+		return false
+	board[best]["build"]["main"] = id
+	board[best]["build"]["doneness"] = done
+	selected = best
+	_refresh_board(best)
+	AudioManager.play_bun_open()
+	return true
+
+## Is this bread being made for an open order that wants something else in it than this?
+func _meant_for_another(build: Dictionary, main: String) -> bool:
+	if build["sauces"].is_empty() and build["toppings"].is_empty():
+		return false
+	var another := false
+	for ticket in GameManager.tickets:
+		for item: Dictionary in ticket["items"]:
+			if item["done"] or item.get("bread", "") != build["bread"]:
+				continue
+			if build["sauces"].all(func(s: String) -> bool: return item["sauces"].has(s)) and build["toppings"].all(func(t: String) -> bool: return item["toppings"].has(t)):
+				if item["main"] == main:
+					return false
+				another = true
+	return another
+
+func add_extra(kind: String, id: String) -> void:
+	if id == ONIONS and onions < ONION_SECONDS:
+		if onions < 0.0:
+			onions = 0.0
+			_refresh_onions()
+			AudioManager.play_sauce_squirt()
+			_say("feedback.onions_on")
+		else:
+			_say("feedback.onions")
+		return
+	if kind == "sauces":
+		_animate_bottle_squirt(id)
+	var build := _selected_build()
+	if build.is_empty():
+		_say("feedback.no_bread")
+		return
+	if not build[kind].has(id):
+		build[kind].append(id)
+	_refresh_board(selected)
+	if kind == "sauces":
+		AudioManager.play_sauce_squirt()
+	else:
+		AudioManager.play_bun_open()
+
+func _refresh_board(i: int) -> void:
+	var build: Dictionary = board[i]["build"]
+	board[i]["node"].scale = Vector3.ONE * (PAN + 0.04 if build["bread"] in ["pan", "bowl", "cup"] else 0.62 if build["bread"] == "simit" else ITEM)
+	FoodArt.lay_out(board[i]["node"], build)
+
+func _clear_board(i: int) -> void:
+	board[i]["build"] = Food.new_build()
+	_refresh_board(i)
+	if selected == i:
+		selected = -1
+		_select_next()
+
+func _throw_away(i: int) -> void:
+	_say("feedback.binned", {"name": dish_name(board[i]["build"])})
+	_clear_board(i)
+	AudioManager.play_bun_open()
+
+func _select_next() -> void:
+	for step in range(1, board.size() + 1):
+		var i := posmod(selected + step, board.size())
+		if board[i]["build"]["bread"]:
+			selected = i
+			break
+	_show_selection()
+	_emit_state()
+
+func _show_selection() -> void:
+	for i in board.size():
+		board[i]["node"].position = board[i]["pos"] + Vector3(0, 0.006 if i == selected else 0.0, 0)
+	_selector.visible = is_active and selected != -1 and not GameManager.show_running
+	if selected != -1:
+		_selector.position = board[selected]["pos"]
+
+# --- onions and drinks ------------------------------------------------------------------------------
+func _refresh_onions() -> void:
+	if _onion_mass == null:
+		if _onion_dial:
+			_onion_dial.visible = false
+		return
+	var done := clampf(onions / ONION_SECONDS, 0.0, 1.0)
+	_onion_mass.set_instance_shader_parameter("heat", done)
+	_onion_dial.visible = onions >= 0.0 and done < 1.0
+	_onion_dial.set_instance_shader_parameter("amount", done)
+
+func use_drink(id: String) -> void:
+	var machine: Dictionary = machines[id]
+	if machine["ready"]:
+		if GameManager.deliver({"drink": id})["ok"]:
+			machine["ready"] = false
+			machine["cup"].visible = false
+		else:
+			_say("feedback.no_drink", {"name": _name("drinks", id)})
+	elif machine["left"] < 0.0:
+		machine["left"] = float(Food.table("drinks")[id]["seconds"])
+		machine["dial"].visible = true
+		AudioManager.play_sauce_squirt()
+
+# --- serving ----------------------------------------------------------------------------------------
+func serve() -> void:
+	status_feedback_msg = ""
+	_animate_hand_to(false, PLATE_POS)
+	if GameManager.tickets.is_empty():
+		_say("feedback.no_order")
+	elif selected == -1:
+		_say("feedback.no_bread")
+	else:
+		var i := selected
+		if GameManager.best_match(board[i]["build"]).is_empty(): # perhaps another one is ready
+			for other in board.size():
+				if board[other]["build"]["bread"] and float(GameManager.best_match(board[other]["build"]).get("score", 0.0)) >= 0.85:
+					i = other
+		var build: Dictionary = board[i]["build"]
+		var result := GameManager.deliver(build)
+		if result["ok"]:
+			if result["quality"] == "golden":
+				_flourish()
+			_show_on_plate(build)
+			_clear_board(i)
+		elif build["main"].is_empty():
+			_say("feedback.unfinished", {"name": dish_name(build)})
+		else:
+			_say("feedback.not_ordered", {"name": dish_name(build)})
+	_show_selection()
+	_emit_state()
+
+## The customer takes the plate a moment later, unless something else has been served meanwhile.
+func _show_on_plate(build: Dictionary) -> void:
+	FoodArt.lay_out(_plate, build)
+	_plates_served += 1
+	var mine := _plates_served
+	get_tree().create_timer(1.6).timeout.connect(func() -> void:
+		if mine == _plates_served:
+			_clear_node(_plate))
+
+# --- hands ------------------------------------------------------------------------------------------
+func _animate_hand_to(is_right_hand: bool, target: Vector3) -> void:
 	var hand: Node3D = fp_hands["right_hand"] if is_right_hand else fp_hands["left_hand"]
-	var rest_pos: Vector3 = fp_hands["right_rest"] if is_right_hand else fp_hands["left_rest"]
-	var reach_pos := rest_pos.lerp(target_local_pos + Vector3(0.0, -0.02, -0.14), 0.55)
+	var rest: Vector3 = fp_hands["right_rest"] if is_right_hand else fp_hands["left_rest"]
 	var tw := create_tween()
-	tw.tween_property(hand, "position", reach_pos, 0.11).set_trans(Tween.TRANS_SINE)
-	tw.tween_property(hand, "position", rest_pos, 0.16).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(hand, "position", rest.lerp(target + Vector3(0.0, 0.0, -0.14), 0.55), 0.11).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(hand, "position", rest, 0.16).set_trans(Tween.TRANS_SINE)
 
 ## A little twirl of the spatula after a perfect one.
 func _flourish() -> void:
@@ -578,409 +870,116 @@ func _flourish() -> void:
 	tw.tween_property(hand, "rotation_degrees:z", -364.0, 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_callback(func() -> void: hand.rotation_degrees.z = -4.0)
 
-func _animate_bottle_squirt(sauce_id: String) -> void:
-	if not bottle_nodes.has(sauce_id):
-		return
-	var b_node: Node3D = bottle_nodes[sauce_id]
-	var orig_pos := b_node.position
-	var tw := create_tween()
-	tw.tween_property(b_node, "position", orig_pos + Vector3(0.0, 0.12, -0.14), 0.12)
-	tw.parallel().tween_property(b_node, "rotation_degrees:x", -55.0, 0.12)
-	tw.tween_property(b_node, "position", orig_pos, 0.16)
-	tw.parallel().tween_property(b_node, "rotation_degrees:x", 0.0, 0.16)
+func _animate_bottle_squirt(id: String) -> void:
+	var bottle: Node3D = _bottles[id]
+	var place: Vector3 = _targets.filter(func(t: Dictionary) -> bool: return t["type"] == "sauces" and t["id"] == id)[0]["pos"] - Vector3(0, 0.09, 0)
+	var tw := bottle.create_tween()
+	tw.tween_property(bottle, "position", place + Vector3(0.0, 0.12, -0.14), 0.12)
+	tw.parallel().tween_property(bottle, "rotation_degrees:x", -55.0, 0.12)
+	tw.tween_property(bottle, "position", place, 0.16)
+	tw.parallel().tween_property(bottle, "rotation_degrees:x", 0.0, 0.16)
 
+# --- time -------------------------------------------------------------------------------------------
 func _process(delta: float) -> void:
 	if GameManager.show_running: # the grill waits for the chef
 		return
+	_clock += delta
 	if is_active:
 		_update_hovered_object()
-		if not active_bun_selector.is_empty() and active_bun_selector["root"].visible:
-			var arrow: MeshInstance3D = active_bun_selector["arrow"]
-			arrow.position.y = 0.10 + sin(anim_time * 6.0) * 0.012
-		
-	var any_sizzling := false
-	var highest_prog := 0.0
-	var heat_rate: float = 0.16 * GameManager.grill_heat_speed
-	
-	for i in range(grill_slots.size()):
-		var slot: Dictionary = grill_slots[i]
-		if slot["active"]:
-			any_sizzling = true
-			var prog: float = minf(2.0, float(slot["progress"]) + delta * heat_rate)
-			if prog > 1.8 and float(slot["progress"]) <= 1.8 and GameManager.is_day_active: # burnt, and he knows it
-				GameManager.temper.annoy(0.10)
-			slot["progress"] = prog
-			highest_prog = maxf(highest_prog, prog)
-			_update_sausage_visual(grill_sausages[i], prog, String(slot["protein_type"]))
-			if prog >= 0.85 and not slot["chime_played"]:
-				slot["chime_played"] = true
+		_arrow.position.y = 0.10 + sin(_clock * 6.0) * 0.012
+		if Input.is_action_just_pressed("cancel"):
+			exit_station()
+	if GameManager.is_day_active and GameManager.current_state in [GameManager.GameState.GAMEPLAY_ROAM, GameManager.GameState.GAMEPLAY_COOKING]:
+		cook(delta)
+	_next_report -= delta
+	if is_active and _next_report <= 0.0:
+		_next_report = 0.2
+		_emit_state()
+
+func cook(delta: float) -> void:
+	var hottest := 0.0
+	for place in grill:
+		if place["main"]:
+			hottest = maxf(hottest, _cook_place(place, delta))
+	AudioManager.set_sizzle_active(hottest > 0.0, 0.9 + hottest * 0.25)
+	steam_particles.emitting = hottest > 0.0
+	for shelf in warm:
+		if shelf["main"] and shelf["doneness"] < 1.5: # it dries out very slowly
+			shelf["doneness"] += delta * 0.0008
+	for place in toaster:
+		place["dial"].visible = place["bread"] != "" and place["left"] > 0.0
+		if place["bread"] and place["left"] > 0.0:
+			place["left"] -= delta
+			place["dial"].set_instance_shader_parameter("amount", 1.0 - place["left"] / float(Food.bread(place["bread"])["seconds"]))
+			if place["left"] <= 0.0: # it keeps warm in there and cannot burn
+				FoodArt.lay_out(place["node"], Food.new_build(place["bread"]).merged({"toasted": true}, true))
 				AudioManager.play_golden_chime()
-				
-	_toast(delta)
-	anim_time += delta
-	if GameManager.current_state != GameManager.GameState.MAIN_MENU:
-		if steam_particles:
-			steam_particles.emitting = any_sizzling
-			
-	if any_sizzling and GameManager.is_day_active:
-		AudioManager.set_sizzle_active(true, 0.9 + highest_prog * 0.25)
-		if is_active:
-			_emit_state()
-	else:
-		AudioManager.set_sizzle_active(false)
-	
-	if is_active and Input.is_action_just_pressed("cancel"):
-		exit_station()
+	for id: String in machines:
+		var machine: Dictionary = machines[id]
+		if machine["left"] >= 0.0:
+			machine["left"] -= delta
+			machine["dial"].set_instance_shader_parameter("amount", 1.0 - machine["left"] / float(Food.table("drinks")[id]["seconds"]))
+			if machine["left"] < 0.0:
+				machine["left"] = -1.0
+				machine["ready"] = true
+				machine["cup"].visible = true
+				machine["dial"].visible = false
+				AudioManager.play_golden_chime()
+	if onions >= 0.0 and onions < ONION_SECONDS:
+		onions = minf(ONION_SECONDS, onions + delta)
+		_refresh_onions()
+		if onions >= ONION_SECONDS:
+			AudioManager.play_golden_chime()
+			_tell_kitchen()
 
-func _update_sausage_visual(s_rig: Dictionary, progress: float, p_type: String) -> void:
-	if s_rig.is_empty():
-		return
-	var raw_col := Color(0.88, 0.42, 0.38) if p_type == "beef_frank" else Color(0.76, 0.32, 0.26)
-	var peak_col := Color(0.68, 0.24, 0.12) if p_type == "beef_frank" else Color(0.52, 0.16, 0.08)
-	var over_col := Color(0.22, 0.09, 0.05)
-	var cur_col: Color
-	if progress < 1.0:
-		cur_col = raw_col.lerp(peak_col, progress)
-	else:
-		cur_col = peak_col.lerp(over_col, clampf((progress - 1.0) * 0.65, 0.0, 1.0))
-	var sear_alpha := clampf((progress - 0.25) / 0.70, 0.0, 0.95)
-	
-	var shader_mat := s_rig.get("shader_mat") as ShaderMaterial
-	if shader_mat:
-		shader_mat.set_shader_parameter("body_color", cur_col)
-		shader_mat.set_shader_parameter("sear_amount", sear_alpha)
-
-func _refresh_slot_visuals(slot: Dictionary) -> void:
-	if slot.is_empty():
-		return
-	var has_b: bool = bool(slot["has_bun"])
-	var b_type: String = String(slot["bun_type"])
-	slot["bun_rig"]["root"].visible = has_b
-	slot["bun_rig"]["root"].material_override = ModelLibrary.tinted("Gloss", TOASTED) if slot["toasted"] else null
-	if has_b:
-		slot["bun_rig"]["seeds_root"].visible = (b_type == "sesame")
-	
-	var has_s: bool = has_b and float(slot["sausage_doneness"]) >= 0.0
-	slot["sausage_rig"]["root"].visible = has_s
-	if has_s:
-		_update_sausage_visual(slot["sausage_rig"], float(slot["sausage_doneness"]), String(slot["protein_type"]))
-	
-	var sauces: Array = slot["sauces"]
-	var garnishes: Array = slot["garnishes"]
-	slot["mustard_wave"].visible = has_b and sauces.has("mustard")
-	slot["ketchup_wave"].visible = has_b and sauces.has("ketchup")
-	slot["mayo_wave"].visible = has_b and sauces.has("mayo")
-	slot["bbq_wave"].visible = has_b and sauces.has("bbq")
-	slot["pickles_rig"].visible = has_b and garnishes.has("pickles")
-	slot["onions_rig"].visible = has_b and (garnishes.has("caramelized_onion") or garnishes.has("crispy_shallots"))
-
-func _copy_slot_state(src: Dictionary, dst: Dictionary) -> void:
-	dst["has_bun"] = src["has_bun"]
-	dst["bun_type"] = src["bun_type"]
-	dst["toasted"] = src["toasted"]
-	dst["toasting"] = src["toasting"]
-	dst["sausage_doneness"] = src["sausage_doneness"]
-	dst["protein_type"] = src["protein_type"]
-	dst["sauces"] = (src["sauces"] as Array).duplicate()
-	dst["garnishes"] = (src["garnishes"] as Array).duplicate()
-	_refresh_slot_visuals(dst)
-
-func _clear_single_slot(slot: Dictionary) -> void:
-	if slot.is_empty():
-		return
-	slot["has_bun"] = false
-	slot["toasted"] = false
-	slot["toasting"] = 0.0
-	slot["bun_type"] = "classic"
-	slot["sausage_doneness"] = -1.0
-	slot["protein_type"] = "beef_frank"
-	(slot["sauces"] as Array).clear()
-	(slot["garnishes"] as Array).clear()
-	_refresh_slot_visuals(slot)
-
-func ui_place_sausage(protein_type: String = "beef_frank") -> void:
-	status_feedback_msg = ""
-	var cap: int = GameManager.grill_capacity
-	for i in range(cap):
-		if not grill_slots[i]["active"]:
-			grill_slots[i]["active"] = true
-			grill_slots[i]["progress"] = 0.0
-			grill_slots[i]["protein_type"] = protein_type
-			grill_slots[i]["chime_played"] = false
-			grill_sausages[i]["root"].visible = true
-			_update_sausage_visual(grill_sausages[i], 0.0, protein_type)
-			AudioManager.play_ui_click()
-			_emit_state()
-			return
-	status_feedback_msg = tr("feedback.grill_full").format({"count": cap})
-	_emit_state()
-
-func ui_take_bun(type: String = "classic") -> void:
-	status_feedback_msg = ""
-	for i in range(bun_slots.size()):
-		if not bun_slots[i]["has_bun"]:
-			bun_slots[i]["has_bun"] = true
-			bun_slots[i]["bun_type"] = type
-			bun_slots[i]["sausage_doneness"] = -1.0
-			bun_slots[i]["protein_type"] = "beef_frank"
-			(bun_slots[i]["sauces"] as Array).clear()
-			(bun_slots[i]["garnishes"] as Array).clear()
-			_refresh_slot_visuals(bun_slots[i])
-			selected_bun_index = i
-			_update_selected_bun_visual()
-			AudioManager.play_bun_open()
-			_emit_state()
-			return
-	_cycle_selected_bun()
-	status_feedback_msg = tr("feedback.board_full").format({"number": selected_bun_index + 1})
-	_emit_state()
-
-func _toasting_index() -> int:
-	return bun_slots.find_custom(func(slot: Dictionary) -> bool: return slot["toasting"] > 0.0)
-
-## Warms the selected bun, or else the first one that has not been toasted. It cannot burn.
-func ui_toast_bun() -> void:
-	status_feedback_msg = ""
-	_ensure_valid_selected_bun()
-	if _toasting_index() != -1:
-		return
-	var order: Array = [selected_bun_index] + range(bun_slots.size())
-	for i: int in order:
-		if i != -1 and bun_slots[i]["has_bun"] and not bun_slots[i]["toasted"]:
-			bun_slots[i]["toasting"] = TOAST_SECONDS
-			selected_bun_index = i
-			_update_selected_bun_visual()
-			AudioManager.play_bun_open()
-			_emit_state()
-			return
-	status_feedback_msg = tr("feedback.no_bun" if selected_bun_index == -1 else "feedback.bun_toasted")
-	_emit_state()
-
-func _toast(delta: float) -> void:
-	var i := _toasting_index()
-	if i == -1 or GameManager.current_state == GameManager.GameState.PAUSED:
-		return
-	bun_slots[i]["toasting"] = maxf(0.0, bun_slots[i]["toasting"] - delta)
-	if bun_slots[i]["toasting"] == 0.0:
-		bun_slots[i]["toasted"] = true
-		_refresh_slot_visuals(bun_slots[i])
-		_update_selected_bun_visual()
+func _cook_place(place: Dictionary, delta: float) -> float:
+	var id: String = place["main"]
+	var down: int = place["down"]
+	var before: float = place["sides"][down]
+	var side := Food.cook(id, before, delta, GameManager.grill_heat_speed)
+	place["sides"][down] = side
+	if side > 1.8 and before <= 1.8: # burnt, and he knows it
+		GameManager.temper.annoy(0.10)
+	if side >= 0.85 and not place["rang"][down]:
+		place["rang"][down] = true
 		AudioManager.play_golden_chime()
-		_emit_state()
-
-func _transfer_specific_grill_sausage(g_idx: int) -> void:
-	if g_idx < 0 or g_idx >= grill_slots.size() or not grill_slots[g_idx]["active"]:
-		return
-	var prog: float = float(grill_slots[g_idx]["progress"])
-	if prog < 0.50:
-		status_feedback_msg = tr("feedback.raw").format({"percent": roundi(prog * 100.0)})
-		_emit_state()
-		return
-	_ensure_valid_selected_bun()
-	if selected_bun_index == -1:
-		status_feedback_msg = tr("feedback.no_bun")
-		_emit_state()
-		return
-	# If the currently selected bun already has a sausage, find another empty bun on the board if available
-	var target_bun := selected_bun_index
-	if float(bun_slots[target_bun]["sausage_doneness"]) >= 0.0:
-		for i in range(bun_slots.size()):
-			if bun_slots[i]["has_bun"] and float(bun_slots[i]["sausage_doneness"]) < 0.0:
-				target_bun = i
-				selected_bun_index = i
-				break
-	if float(bun_slots[target_bun]["sausage_doneness"]) >= 0.0:
-		status_feedback_msg = tr("feedback.bun_has_sausage")
-		_emit_state()
-		return
-	bun_slots[target_bun]["sausage_doneness"] = prog
-	bun_slots[target_bun]["protein_type"] = String(grill_slots[g_idx]["protein_type"])
-	grill_slots[g_idx]["active"] = false
-	grill_slots[g_idx]["progress"] = 0.0
-	grill_sausages[g_idx]["root"].visible = false
-	_refresh_slot_visuals(bun_slots[target_bun])
-	_update_selected_bun_visual()
-	AudioManager.play_bun_open()
-	status_feedback_msg = ""
-	_emit_state()
-
-func _try_transfer_cooked_sausage_to_selected(min_progress: float = 0.50) -> void:
-	_ensure_valid_selected_bun()
-	if selected_bun_index == -1:
-		return
-	if float(bun_slots[selected_bun_index]["sausage_doneness"]) >= 0.0:
-		return
-	var best_grill := _find_best_grill_slot(min_progress)
-	if best_grill != -1:
-		_transfer_specific_grill_sausage(best_grill)
-
-func _find_best_grill_slot(min_progress: float = 0.50) -> int:
-	var best_idx := -1
-	var best_score := -1.0
-	for i in range(grill_slots.size()):
-		if grill_slots[i]["active"]:
-			var p: float = float(grill_slots[i]["progress"])
-			if p < min_progress:
-				continue
-			var score := p
-			if p >= 0.85 and p <= 1.15:
-				score += 10.0
-			elif p >= 0.50:
-				score += 5.0
-			if score > best_score:
-				best_score = score
-				best_idx = i
-	return best_idx
-
-func ui_add_sauce(sauce_id: String) -> void:
-	status_feedback_msg = ""
-	_ensure_valid_selected_bun()
-	if selected_bun_index == -1:
-		status_feedback_msg = tr("feedback.no_bun")
-		_emit_state()
-		return
-	# If the selected bun doesn't have a sausage yet and a cooked sausage is ready on the grill, auto-transfer it!
-	if float(bun_slots[selected_bun_index]["sausage_doneness"]) < 0.0:
-		_try_transfer_cooked_sausage_to_selected(0.50)
-	var sauces: Array = bun_slots[selected_bun_index]["sauces"]
-	if not sauces.has(sauce_id):
-		sauces.append(sauce_id)
-	_refresh_slot_visuals(bun_slots[selected_bun_index])
-	AudioManager.play_sauce_squirt()
-	_emit_state()
-
-func ui_add_garnish(garnish_id: String) -> void:
-	status_feedback_msg = ""
-	_ensure_valid_selected_bun()
-	if selected_bun_index == -1:
-		status_feedback_msg = tr("feedback.no_bun")
-		_emit_state()
-		return
-	if float(bun_slots[selected_bun_index]["sausage_doneness"]) < 0.0:
-		_try_transfer_cooked_sausage_to_selected(0.50)
-	var garnishes: Array = bun_slots[selected_bun_index]["garnishes"]
-	if not garnishes.has(garnish_id):
-		garnishes.append(garnish_id)
-	_refresh_slot_visuals(bun_slots[selected_bun_index])
-	AudioManager.play_bun_open()
-	_emit_state()
-
-func ui_serve_order() -> void:
-	status_feedback_msg = ""
-	if GameManager.tickets.is_empty():
-		status_feedback_msg = tr("feedback.no_order")
-		_emit_state()
-		return
+	# What can be seen is the top: in a pan it cooks through, on the bars it is the other side
+	var flips: bool = Food.main(id).get("flip", false)
+	var heat: float = place["sides"][1 - down] if flips else side
+	var node: MeshInstance3D = place["node"].get_node("Main")
+	node.set_instance_shader_parameter("heat", maxf(heat, 0.25 * side))
 	
-	_ensure_valid_selected_bun()
-	if selected_bun_index != -1 and float(bun_slots[selected_bun_index]["sausage_doneness"]) < 0.0:
-		_try_transfer_cooked_sausage_to_selected(0.50)
-	
-	# Prefer serving the currently selected bun if it has a cooked sausage; otherwise serve any ready bun
-	var serve_idx := -1
-	if selected_bun_index != -1 and bun_slots[selected_bun_index]["has_bun"] and float(bun_slots[selected_bun_index]["sausage_doneness"]) >= 0.50:
-		serve_idx = selected_bun_index
-	else:
-		for i in range(bun_slots.size()):
-			if bun_slots[i]["has_bun"] and float(bun_slots[i]["sausage_doneness"]) >= 0.50:
-				serve_idx = i
-				break
-			
-	if serve_idx == -1:
-		if selected_bun_index == -1:
-			status_feedback_msg = tr("feedback.no_bun")
-		elif _find_best_grill_slot(0.0) != -1:
-			status_feedback_msg = tr("feedback.sausage_not_ready")
-		else:
-			status_feedback_msg = tr("feedback.no_sausage")
-		_emit_state()
-		return
-	
-	var served_slot: Dictionary = bun_slots[serve_idx]
-	if served_slot["toasting"] > 0.0:
-		status_feedback_msg = tr("feedback.bun_toasting")
-		_emit_state()
-		return
-	_copy_slot_state(served_slot, served_plate_slot)
-	
-	if GameManager.deliver_sandwich(_build_of(served_slot)).get("quality", "") == "golden":
-		_flourish()
-	# The customer takes the plate a moment later, unless another hot dog has been served meanwhile
-	_plates_served += 1
-	var plate := _plates_served
-	get_tree().create_timer(1.6).timeout.connect(func() -> void:
-		if plate == _plates_served:
-			clear_served_plate())
-	
-	_clear_single_slot(bun_slots[serve_idx])
-	_compact_bun_slots()
-	_update_selected_bun_visual()
-	_emit_state()
-
-func _build_of(slot: Dictionary) -> Dictionary:
-	return {
-		"bun_type": slot["bun_type"],
-		"toasted": slot["toasted"],
-		"protein_type": slot["protein_type"],
-		"sausage_doneness": slot["sausage_doneness"],
-		"sauces": slot["sauces"].duplicate(),
-		"garnishes": slot["garnishes"].duplicate()
-	}
-
-func _compact_bun_slots() -> void:
-	for i in range(bun_slots.size() - 1):
-		if not bun_slots[i]["has_bun"] and bun_slots[i + 1]["has_bun"]:
-			_copy_slot_state(bun_slots[i + 1], bun_slots[i])
-			_clear_single_slot(bun_slots[i + 1])
-
-func reset_station() -> void:
-	for i in range(grill_slots.size()):
-		grill_slots[i]["active"] = false
-		grill_slots[i]["progress"] = 0.0
-		grill_slots[i]["chime_played"] = false
-		if i < grill_sausages.size() and not grill_sausages[i].is_empty():
-			grill_sausages[i]["root"].visible = false
-	AudioManager.set_sizzle_active(false)
-	for slot in bun_slots:
-		_clear_single_slot(slot)
-	_clear_single_slot(served_plate_slot)
-	selected_bun_index = -1
-	_update_selected_bun_visual()
-	status_feedback_msg = ""
-	_emit_state()
+	var dial: MeshInstance3D = place["dial"]
+	dial.visible = is_active
+	dial.set_instance_shader_parameter("amount", 1.0 if side >= 0.85 else side / 0.85)
+	dial.set_instance_shader_parameter("tint", Color("#F2A13C") if side < 0.85 else Color("#6FCB5B") if side <= 1.15 else Color("#E8C23C") if side <= 1.5 else Color("#E5432F"))
+	var mark := ""
+	if is_active and side >= 0.85:
+		mark = "🔄" if _wants_flip(place) else "💨" if side > 1.8 else "✓"
+	place["sign"].text = mark
+	return side
 
 func _emit_state() -> void:
-	var active_grill_count := 0
-	var primary_prog := 0.0
-	for s in grill_slots:
-		if s["active"]:
-			active_grill_count += 1
-			primary_prog = maxf(primary_prog, float(s["progress"]))
-			
-	var buns: Array[Dictionary] = []
-	for i in range(bun_slots.size()):
-		var b: Dictionary = bun_slots[i]
-		if b["has_bun"]:
-			buns.append({
-				"slot": i,
-				"type": b["bun_type"],
-				"toasted": b["toasted"],
-				"has_sausage": float(b["sausage_doneness"]) >= 0.0,
-				"extras": b["sauces"] + b["garnishes"],
-				"selected": i == selected_bun_index
-			})
-	
-	# Point out which open order the selected hot dog suits best
+	var dishes: Array[Dictionary] = []
+	for i in board.size():
+		if board[i]["build"]["bread"]:
+			dishes.append({"build": board[i]["build"], "selected": i == selected})
+	# Point out which open order the selected dish suits best
 	var suits := -1
-	if selected_bun_index != -1 and not (bun_slots[selected_bun_index]["sauces"] + bun_slots[selected_bun_index]["garnishes"]).is_empty():
-		suits = int(GameManager.best_match(_build_of(bun_slots[selected_bun_index])).get("ticket", {}).get("id", -1))
-	
+	if selected != -1:
+		var build := _selected_build()
+		if build["main"] or build["sauces"] + build["toppings"]:
+			suits = int(GameManager.best_match(build).get("ticket", {}).get("id", -1))
+	var busy := grill.filter(func(place: Dictionary) -> bool: return place["main"] != "")
 	cooking_state_updated.emit({
-		"active_grill_count": active_grill_count,
+		"grill": busy.size(),
 		"grill_capacity": GameManager.grill_capacity,
-		"cooking_progress": primary_prog,
-		"max_buns": MAX_BUN_SLOTS,
-		"buns": buns,
+		"done": busy.filter(func(place: Dictionary) -> bool: return _doneness(place) >= 0.85).size(),
+		"flip": busy.filter(_wants_flip).size(),
+		"warm": warm.filter(func(place: Dictionary) -> bool: return place["main"] != "").size(),
+		"warm_capacity": warm.size(),
+		"board": dishes,
+		"board_capacity": board.size(),
 		"feedback_msg": status_feedback_msg,
 		"suits_ticket": suits
 	})

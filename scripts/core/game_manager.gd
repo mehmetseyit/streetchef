@@ -1,6 +1,7 @@
 extends Node
 
 const GameData = preload("res://scripts/core/game_data.gd")
+const Food = preload("res://scripts/core/food.gd")
 const Temper = preload("res://scripts/core/temper.gd")
 const GuestBook = preload("res://scripts/core/guest_book.gd")
 
@@ -38,14 +39,14 @@ var lifetime_earnings: float = 0.0
 var total_customers_served: int = 0
 var mouse_sensitivity_scale: float = 1.0
 
-# Unlocked Ingredients (GDD 5.2)
-var unlocked_sauces: Array = ["mustard", "ketchup"]
-var unlocked_garnishes: Array = ["pickles"]
-var unlocked_buns: Array = ["classic"]
-var unlocked_proteins: Array = ["beef_frank"]
+## What can be on the menu: {dishes, mains, breads, drinks, sauces, toppings}, each a list of ids from data/food.json
+var menu: Dictionary = Food.starting_menu()
+## What people can see on the stand right now, set by the cooking station: {mains: {id: how many}, onions: the batch is ready}
+var kitchen: Dictionary = {"mains": {}, "onions": false}
 
 # Equipment & Cosmetics (GDD 5.5)
-var grill_capacity: int = 3
+const GRILL_PLACES := [8, 12]
+var grill_capacity: int = GRILL_PLACES[0]
 var grill_heat_speed: float = 1.0
 var has_ergonomic_dispensers: bool = false
 var active_awning_skin: String = "coral_stripe"
@@ -69,12 +70,13 @@ var daily_served_count: int = 0
 var daily_earnings: float = 0.0
 
 ## Today's event: a row of data/events.json with its id. It lasts all day, also after loading a save.
-## tip_bonus, shop_discount, toast_bonus: money; crowd: how many people are out; interest: who comes more
+## tip_bonus, shop_discount, toast_bonus: money; crowd: how many people are out;
+## pace: how quickly they come to the counter; interest: who comes more
 ## or less often (a person type, a tag or a group); rain: weather; shows: decorations in events.glb
 var current_modifier: Dictionary = {}
 var _saved_event: String = ""
 
-## Open orders, oldest first: {id, slot, person, title (text key), items: [{bun, sauces, garnishes, toasted, done}], tip, mood (of the customer, 0..1), treat (on the house)}
+## Open orders, oldest first: {id, slot, person, title (text key), items: [{dish, bread, main, sauces, toppings, toasted} or {drink}, each with owner and done], tip, mood (of the customer, 0..1), treat (on the house)}
 var tickets: Array[Dictionary] = []
 var _next_ticket_id: int = 1
 var is_cooking_station_active: bool = false
@@ -265,67 +267,44 @@ func cancel_ticket(ticket: Dictionary) -> void:
 	tickets.erase(ticket)
 	tickets_changed.emit()
 
-## How well a hot dog fits an order: 1.0 = exactly right. Missing things count more than extras.
-func match_score(item: Dictionary, build: Dictionary) -> float:
-	var score := 1.0
-	for kind: String in ["sauces", "garnishes"]:
-		var weight := 0.15 if kind == "sauces" else 0.10
-		for id in item[kind]:
-			if not build[kind].has(id):
-				score -= weight
-		for id in build[kind]:
-			if not item[kind].has(id):
-				score -= 0.05
-	if item["bun"] != build["bun_type"]:
-		score -= 0.10
-	if item.get("toasted", false) and not build.get("toasted", false):
-		score -= 0.10
-	return clampf(score, 0.5, 1.0)
-
-## The open order this hot dog suits best (the oldest one wins a tie), or {} if nobody is waiting.
+## The open order something suits best (the oldest one wins a tie): {ticket, item, score}, or {} if nobody wants it.
 func best_match(build: Dictionary) -> Dictionary:
 	var best := {}
 	for ticket in tickets:
 		for item: Dictionary in ticket["items"]:
 			if item["done"]:
 				continue
-			var score := match_score(item, build)
-			if best.is_empty() or score > float(best["score"]) + 0.001:
+			var score := Food.score(item, build)
+			if score >= Food.FITS and (best.is_empty() or score > float(best["score"]) + 0.001):
 				best = {"ticket": ticket, "item": item, "score": score}
 	return best
 
-func deliver_sandwich(build: Dictionary) -> Dictionary:
+## How many of a main people are waiting for.
+func wanted(kind: String, id: String) -> int:
+	var key: String = {"mains": "main", "breads": "bread"}[kind]
+	return tickets.reduce(func(sum: int, t: Dictionary) -> int: return sum + t["items"].filter(func(i: Dictionary) -> bool: return not i["done"] and i.get(key, "") == id).size(), 0)
+
+## Hands a dish or a drink over the counter.
+func deliver(build: Dictionary) -> Dictionary:
 	var target := best_match(build)
 	if target.is_empty():
 		return {"ok": false}
 	var ticket: Dictionary = target["ticket"]
-	var doneness: float = build.get("sausage_doneness", 0.0)
 	target["item"]["done"] = true
 	
-	var base_price: float = 12.0
-	if build.get("toasted", false):
+	var base_price := Food.price(target["item"], build)
+	if build.get("toasted", false) and target["item"].get("dish", "") == "hot_dog":
 		base_price += float(current_modifier.get("toast_bonus", 0.0))
-	if build["bun_type"] == "sesame":
-		base_price += 2.0
-	if build["protein_type"] == "smoked_artisan":
-		base_price += 3.0
-	base_price += 1.5 * float(build["garnishes"].size())
-	if has_ergonomic_dispensers:
+	if has_ergonomic_dispensers and not build.has("drink"):
 		base_price += 1.0 * float(build["sauces"].size())
 	
-	# Doneness quality multiplier (GDD 5.3)
+	# Doneness quality multiplier (GDD 5.3). What needs no cooking is simply good.
 	var quality := "well_done"
-	var multiplier := 1.0
-	if doneness >= 0.85 and doneness <= 1.15:
-		quality = "golden"
-		multiplier = 1.5
+	if Food.main(build.get("main", "")).has("seconds"):
+		quality = Food.quality(float(build.get("doneness", 0.0)))
+	var multiplier: float = {"golden": 1.5, "well_done": 1.0, "underdone": 0.8, "overdone": 0.7}[quality]
+	if quality == "golden":
 		AudioManager.play_golden_chime()
-	elif doneness < 0.85:
-		quality = "underdone"
-		multiplier = 0.8
-	elif doneness > 1.80:
-		quality = "overdone"
-		multiplier = 0.7
 	
 	var tip_bonus: float = base_price * float(current_modifier.get("tip_bonus", 0.0))
 	var paid: float = base_price * multiplier * float(ticket["tip"]) * float(target["score"]) * temper.tip_factor(float(ticket["mood"])) + tip_bonus
@@ -346,6 +325,29 @@ func deliver_sandwich(build: Dictionary) -> Dictionary:
 	item_served.emit(ticket, result)
 	tickets_changed.emit()
 	return result
+
+# --- shop ---------------------------------------------------------------------------------------
+## The next things to learn, cheapest first.
+func offers(kind: String, count: int) -> Array:
+	var food := Food.table(kind)
+	var left := food.keys().filter(func(id: String) -> bool: return food[id].has("cost") and not menu[kind].has(id))
+	left.sort_custom(func(a: String, b: String) -> bool: return float(food[a]["cost"]) < float(food[b]["cost"]))
+	return left.slice(0, count)
+
+func buy_food(kind: String, id: String) -> bool:
+	var cost := get_discounted_cost(float(Food.table(kind)[id].get("cost", 0.0)))
+	if menu[kind].has(id) or money < cost:
+		return false
+	Food.learn(menu, kind, id)
+	_pay(cost)
+	return true
+
+func _pay(cost: float) -> void:
+	money -= cost
+	AudioManager.play_coin_register()
+	money_changed.emit(money)
+	upgrades_changed.emit()
+	SaveSystem.save_game(get_current_save_dict())
 
 func get_discounted_cost(base_cost: float) -> float:
 	var discount: float = float(current_modifier.get("shop_discount", 0.0))
@@ -371,22 +373,14 @@ func buy_upgrade(upgrade_id: String, base_cost: float) -> bool:
 		return false
 	match upgrade_id:
 		"dual_griddle":
-			if grill_capacity >= 4: return false
-			grill_capacity = 4
+			if grill_capacity >= GRILL_PLACES[1]: return false
+			grill_capacity = GRILL_PLACES[1]
 		"heat_plate":
 			if grill_heat_speed >= 1.3: return false
 			grill_heat_speed = 1.3
 		"ergo_dispensers":
 			if has_ergonomic_dispensers: return false
 			has_ergonomic_dispensers = true
-		"gourmet_ingredients":
-			if unlocked_sauces.has("mayo"): return false
-			for s in ["mayo", "bbq"]:
-				if not unlocked_sauces.has(s): unlocked_sauces.append(s)
-			for g in ["caramelized_onion", "crispy_shallots"]:
-				if not unlocked_garnishes.has(g): unlocked_garnishes.append(g)
-			if not unlocked_buns.has("sesame"): unlocked_buns.append("sesame")
-			if not unlocked_proteins.has("smoked_artisan"): unlocked_proteins.append("smoked_artisan")
 		"lanterns":
 			if has_lanterns: return false
 			has_lanterns = true
@@ -400,11 +394,7 @@ func buy_upgrade(upgrade_id: String, base_cost: float) -> bool:
 			active_wood_finish = "dark_walnut"
 		_:
 			return false
-	money -= cost
-	AudioManager.play_coin_register()
-	money_changed.emit(money)
-	upgrades_changed.emit()
-	SaveSystem.save_game(get_current_save_dict())
+	_pay(cost)
 	return true
 
 func get_current_save_dict() -> Dictionary:
@@ -423,12 +413,7 @@ func get_current_save_dict() -> Dictionary:
 			"lifetime_earnings": snappedf(lifetime_earnings, 0.01),
 			"total_customers_served": total_customers_served
 		},
-		"unlocked_ingredients": {
-			"sauces": unlocked_sauces,
-			"garnishes": unlocked_garnishes,
-			"buns": unlocked_buns,
-			"proteins": unlocked_proteins
-		},
+		"menu": menu,
 		"upgrades": {
 			"grill_capacity": grill_capacity,
 			"grill_heat_speed": grill_heat_speed,
@@ -462,16 +447,15 @@ func apply_loaded_data(data: Dictionary) -> void:
 	else:
 		money = float(data.get("money", 50.0))
 	
-	if data.has("unlocked_ingredients"):
-		var ui: Dictionary = data["unlocked_ingredients"]
-		unlocked_sauces = Array(ui.get("sauces", ["mustard", "ketchup"]))
-		unlocked_garnishes = Array(ui.get("garnishes", ["pickles"]))
-		unlocked_buns = Array(ui.get("buns", ["classic"]))
-		unlocked_proteins = Array(ui.get("proteins", ["beef_frank"]))
+	menu = Food.starting_menu() # things that became free since the save are there, too
+	for kind: String in data.get("menu", {}):
+		for id: String in data["menu"][kind]:
+			if Food.table(kind).has(id):
+				Food.learn(menu, kind, id)
 	
 	if data.has("upgrades"):
 		var up: Dictionary = data["upgrades"]
-		grill_capacity = maxi(3, int(up.get("grill_capacity", 3)))
+		grill_capacity = maxi(GRILL_PLACES[0], int(up.get("grill_capacity", 0)))
 		grill_heat_speed = float(up.get("grill_heat_speed", 1.0))
 		has_ergonomic_dispensers = bool(up.get("has_ergonomic_dispensers", false))
 		active_awning_skin = String(up.get("active_awning_skin", "coral_stripe"))

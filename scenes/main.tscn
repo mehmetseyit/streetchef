@@ -80,48 +80,6 @@ layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.86, 0.5, 1)
 theme_override_font_sizes/font_size = 14
 
-[node name="StatusLabel" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 16
-
-[node name="DonenessBar" type="ProgressBar" parent="HUD/StationUI/CookingPanel/VBox"]
-custom_minimum_size = Vector2(0, 14)
-layout_mode = 2
-mouse_filter = 2
-max_value = 200.0
-step = 1.0
-show_percentage = false
-
-[node name="IdealZone" type="ReferenceRect" parent="HUD/StationUI/CookingPanel/VBox/DonenessBar"]
-layout_mode = 1
-anchor_left = 0.425
-anchor_right = 0.575
-anchor_bottom = 1.0
-mouse_filter = 2
-border_color = Color(1, 0.86, 0.5, 1)
-border_width = 2.0
-editor_only = false
-
-[node name="BunHeading" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
-layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.86, 0.5, 1)
-theme_override_font_sizes/font_size = 14
-
-[node name="BunRow1" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
-layout_mode = 2
-autowrap_mode = 3
-theme_override_font_sizes/font_size = 14
-
-[node name="BunRow2" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
-layout_mode = 2
-autowrap_mode = 3
-theme_override_font_sizes/font_size = 14
-
-[node name="BunRow3" type="Label" parent="HUD/StationUI/CookingPanel/VBox"]
-layout_mode = 2
-autowrap_mode = 3
-theme_override_font_sizes/font_size = 14
-
 [node name="FeedbackLabel" type="Label" parent="HUD/StationUI"]
 visible = false
 layout_mode = 1
@@ -150,10 +108,10 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -280.0
-offset_top = -250.0
-offset_right = 280.0
-offset_bottom = 250.0
+offset_left = -490.0
+offset_top = -285.0
+offset_right = 490.0
+offset_bottom = 285.0
 
 [node name="VBox" type="VBoxContainer" parent="HUD/DaySummaryPanel"]
 layout_mode = 1
@@ -173,32 +131,6 @@ horizontal_alignment = 1
 [node name="Stats" type="Label" parent="HUD/DaySummaryPanel/VBox"]
 layout_mode = 2
 horizontal_alignment = 1
-
-[node name="UpgradeButtons" type="VBoxContainer" parent="HUD/DaySummaryPanel/VBox"]
-layout_mode = 2
-size_flags_vertical = 3
-theme_override_constants/separation = 5
-
-[node name="BtnUpgradeGrill" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
-layout_mode = 2
-
-[node name="BtnUpgradeHeat" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
-layout_mode = 2
-
-[node name="BtnUpgradeErgo" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
-layout_mode = 2
-
-[node name="BtnUpgradeGourmet" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
-layout_mode = 2
-
-[node name="BtnUpgradeLanterns" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
-layout_mode = 2
-
-[node name="BtnUpgradeAwning" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
-layout_mode = 2
-
-[node name="BtnUpgradeWood" type="Button" parent="HUD/DaySummaryPanel/VBox/UpgradeButtons"]
-layout_mode = 2
 
 [node name="BtnNextDay" type="Button" parent="HUD/DaySummaryPanel/VBox"]
 layout_mode = 2
@@ -359,13 +291,6 @@ value = 100.0
 layout_mode = 2
 text = "settings.done"
 
-[connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeGrill" to="HUD" method="_on_btn_upgrade_grill_pressed"]
-[connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeHeat" to="HUD" method="_on_btn_upgrade_heat_pressed"]
-[connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeErgo" to="HUD" method="_on_btn_upgrade_ergo_pressed"]
-[connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeGourmet" to="HUD" method="_on_btn_upgrade_gourmet_pressed"]
-[connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeLanterns" to="HUD" method="_on_btn_upgrade_lanterns_pressed"]
-[connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeAwning" to="HUD" method="_on_btn_upgrade_awning_pressed"]
-[connection signal="pressed" from="HUD/DaySummaryPanel/VBox/UpgradeButtons/BtnUpgradeWood" to="HUD" method="_on_btn_upgrade_wood_pressed"]
 [connection signal="pressed" from="HUD/DaySummaryPanel/VBox/BtnNextDay" to="HUD" method="_on_btn_next_day_pressed"]
 [connection signal="pressed" from="HUD/MainMenuPanel/VBox/BtnContinue" to="HUD" method="_on_btn_continue_pressed"]
 [connection signal="pressed" from="HUD/MainMenuPanel/VBox/BtnNewGame" to="HUD" method="_on_btn_new_game_pressed"]

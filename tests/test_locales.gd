@@ -53,6 +53,13 @@ func run() -> void:
 	check("texts used in the game exist", unknown)
 	check("no text written into code or scenes", hard_coded)
 	var people: Dictionary = (load("res://scripts/core/game_data.gd")).table("people")
+	var food: GDScript = load("res://scripts/core/food.gd")
+	var nameless := []
+	for kind: String in food.KINDS:
+		for id: String in food.table(kind):
+			if not english.has(food.name_key(kind, id)) and not food.table(kind)[id].get("plate", false):
+				nameless.append(food.name_key(kind, id))
+	check("all food has a name", nameless)
 	check("everyone has a name", people.keys().filter(func(id: String) -> bool: return not english.has("person." + id)))
 
 	await check_fit(loc)
@@ -66,7 +73,10 @@ func check_fit(loc: Node) -> void:
 	await process_frame
 	var gm = root.get_node("GameManager")
 	var hud = current_scene.get_node("HUD")
+	var food: GDScript = load("res://scripts/core/food.gd")
 	gm.start_new_game()
+	gm.menu = food.whole_menu()
+	gm.upgrades_changed.emit()
 	await process_frame
 	var events: Array = (load("res://scripts/core/game_data.gd")).table("events").keys()
 	var busy := Node3D.new()
@@ -84,7 +94,7 @@ func check_fit(loc: Node) -> void:
 					await process_frame
 					var inside := panel.get_global_rect()
 					for child: Control in panel.find_children("*", "Control", true, false):
-						if child.is_visible_in_tree() and not inside.grow(-6).encloses(child.get_global_rect()):
+						if child.is_visible_in_tree() and not child.get_parent() is TextureRect and not inside.grow(-6).encloses(child.get_global_rect()):
 							too_big.append("%s/%s" % [panel_name, child.name])
 			panel.visible = false
 		hud.top_bar.visible = true
@@ -108,25 +118,14 @@ func check_fit(loc: Node) -> void:
 		for key: String in loc.texts(code):
 			if key.get_slice(".", 0) in ["person", "group"] and tr(key).length() > tr(longest).length():
 				longest = key
+		var dog := func(bread: String, main: String, sauces: Array, toppings: Array, toasted := false) -> Dictionary: return {"dish": "hot_dog", "bread": bread, "main": main, "sauces": sauces, "toppings": toppings, "toasted": toasted, "owner": 0, "done": false}
+		var dish := func(id: String) -> Dictionary: return food.dish_item(id).merged({"owner": 0, "done": false})
 		for wishes: Array in [
-			[
-				{"bun": "sesame", "sauces": ["mustard", "ketchup", "mayo", "bbq"], "garnishes": ["pickles", "caramelized_onion"], "toasted": true, "done": false},
-				{"bun": "classic", "sauces": ["mustard", "ketchup"], "garnishes": ["caramelized_onion"], "done": false},
-				{"bun": "sesame", "sauces": ["ketchup"], "garnishes": ["pickles"], "done": false},
-				{"bun": "classic", "sauces": ["ketchup", "mayo"], "garnishes": ["pickles"], "done": false}],
-			[
-				{"bun": "sesame", "sauces": ["mustard", "ketchup"], "garnishes": [], "done": false},
-				{"bun": "sesame", "sauces": ["mustard", "ketchup", "mayo"], "garnishes": [], "done": false},
-				{"bun": "classic", "sauces": ["mustard"], "garnishes": [], "done": false},
-				{"bun": "classic", "sauces": ["ketchup"], "garnishes": [], "done": false}],
-			[
-				{"bun": "classic", "sauces": ["mustard"], "garnishes": [], "done": false},
-				{"bun": "classic", "sauces": ["ketchup"], "garnishes": [], "done": false},
-				{"bun": "classic", "sauces": ["mayo"], "garnishes": [], "done": false}],
-			[
-				{"bun": "sesame", "sauces": ["mustard", "ketchup"], "garnishes": [], "toasted": true, "done": false},
-				{"bun": "classic", "sauces": ["mustard", "ketchup"], "garnishes": ["pickles"], "toasted": true, "done": false},
-				{"bun": "classic", "sauces": ["ketchup"], "garnishes": [], "toasted": true, "done": false}]]:
+			[dog.call("wholegrain", "smoked_artisan", ["honey_mustard", "garlic_yogurt"], ["caramelized_onion", "sauerkraut", "red_onion"], true), dog.call("classic", "ribeye", ["mustard", "ketchup"], ["caramelized_onion"]), dog.call("sesame", "chicken", ["ketchup"], ["pickles"]), {"drink": "green_smoothie", "owner": 0, "done": false}],
+			[dog.call("sesame", "beef_frank", ["mustard", "ketchup"], []), dog.call("sesame", "beef_frank", ["mustard", "ketchup", "mayo"], []), dog.call("classic", "beef_frank", ["mustard"], []), dog.call("classic", "beef_frank", ["ketchup"], [])],
+			[dog.call("pretzel", "bratwurst", ["honey_mustard"], ["sauerkraut"], true), dog.call("classic", "veggie", ["garlic_yogurt"], ["lettuce", "tomato", "cucumber"], true)],
+			[dish.call("menemen"), dish.call("avocado_toast"), dish.call("simit"), {"drink": "tea", "owner": 0, "done": false}, {"drink": "orange_juice", "owner": 1, "done": false}],
+			[dish.call("cilbir"), dish.call("omelette_wrap"), dish.call("halloumi")]]:
 			gm.tickets.clear()
 			for slot in 3:
 				gm.open_ticket(busy, slot, wishes, 1.0, longest)
@@ -136,10 +135,31 @@ func check_fit(loc: Node) -> void:
 			await process_frame
 			if hud.ticket_list.get_global_rect().end.y > 430.0 or hud.ticket_list.size.x > 281.0:
 				too_big.append("Tickets %s" % hud.ticket_list.get_global_rect())
+		var station = current_scene.get_node("CookingStation")
+		var longest_dish := ""
+		for bread: String in food.table("breads"):
+			for main: String in food.table("mains"):
+				if not food.bread(bread).get("plate", false):
+					var full: String = station.dish_name({"bread": bread, "main": main})
+					longest_dish = full if full.length() > longest_dish.length() else longest_dish
+		hud._on_cooking_state_updated({"grill": 12, "grill_capacity": 12, "done": 12, "flip": 12, "warm": 6, "warm_capacity": 6, "feedback_msg": "", "board": [{"selected": true, "build": dog.call("wholegrain", "smoked_artisan", ["honey_mustard", "garlic_yogurt", "chimichurri"], ["caramelized_onion", "sauerkraut", "red_onion", "jalapeno"], true)}]})
+		await process_frame
+		await process_frame
+		if hud.station_ui.get_node("CookingPanel").size.x > 281.0:
+			too_big.append("CookingPanel %s" % hud.station_ui.get_node("CookingPanel").size)
+		for crate: String in station.CRATES:
+			hud.picker.open(crate, "breads" if crate == "breads" else "mains", station._in_crate(crate))
+			await process_frame
+			if not Rect2(0, 60, 1280, 660).encloses(hud.picker.get_global_rect()):
+				too_big.append("picker %s %s" % [crate, hud.picker.get_global_rect()])
+			for button: Control in hud.picker.find_children("*", "Button", true, false):
+				if button._name.get_line_count() > 2 or button._name.get_minimum_size().x > button.size.x:
+					too_big.append("picker %s" % button._name.text)
+		hud.picker.visible = false
 		for key: String in loc.texts(code):
 			if key.begins_with("feedback.") or key.begins_with("hover."):
 				var label: Label = hud.feedback_label if key.begins_with("feedback.") else hud.hover_label
-				label.text = tr(key).format({"number": 3, "count": 4, "percent": 180})
+				label.text = tr(key).format({"name": longest_dish, "count": 4, "percent": 180, "seconds": 60, "minutes": 15})
 				if label.get_minimum_size().x > 760.0:
 					too_big.append("%s %.0f wide" % [key, label.get_minimum_size().x])
 		gm.temper.streak = 24
@@ -185,11 +205,12 @@ func check_chat(loc: Node, code: String, gm: Node, chat: Control, too_big: Array
 	gm.said.emit(null, "", 0.0)
 
 func set_upgrades(gm: Node, owned: bool) -> void:
-	gm.grill_capacity = 4 if owned else 3
+	gm.grill_capacity = 12 if owned else 8
 	gm.grill_heat_speed = 1.3 if owned else 1.0
 	gm.has_ergonomic_dispensers = owned
 	gm.has_lanterns = owned
-	gm.unlocked_sauces = ["mustard", "ketchup", "mayo", "bbq"] if owned else ["mustard", "ketchup"]
+	var food: GDScript = load("res://scripts/core/food.gd")
+	gm.menu = food.whole_menu() if owned else food.starting_menu()
 	gm.owned_awnings = ["coral_stripe", "mint_pastel"] if owned else ["coral_stripe"]
 	gm.owned_woods = ["honey_oak", "dark_walnut"] if owned else ["honey_oak"]
 	gm.upgrades_changed.emit()

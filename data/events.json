@@ -1,5 +1,5 @@
 {
 	"sunny_festival": {"tip_bonus": 0.20, "crowd": 1.1, "shows": "Festival", "interest": {"tourist": 1.5, "tour_group": 1.5}},
-	"cozy_rain": {"tip_bonus": 0.15, "crowd": 0.85, "rain": true, "toast_bonus": 3.0, "interest": {"beach_goer": 0, "yogi": 0.3, "street_performer": 0.3, "dancer": 0.5}},
+	"cozy_rain": {"tip_bonus": 0.15, "crowd": 0.85, "pace": 0.8, "rain": true, "toast_bonus": 3.0, "interest": {"beach_goer": 0, "yogi": 0.3, "street_performer": 0.3, "dancer": 0.5}},
 	"wholesale_discount": {"tip_bonus": 0.05, "shop_discount": 0.25, "shows": "Market"}
 }

@@ -2,13 +2,15 @@ extends Node3D
 ## One inhabitant of the street: body, speech bubble, walking path and what they are eating.
 ## crowd.gd decides where everybody goes and what they do.
 
-const ProceduralAssets = preload("res://scripts/world/procedural_assets.gd")
+const Food = preload("res://scripts/core/food.gd")
+const FoodArt = preload("res://scripts/world/food_art.gd")
 const CharacterRig = preload("res://scripts/world/character_rig.gd")
 const Wardrobe = preload("res://scripts/world/wardrobe.gd")
 const Builder = preload("res://scripts/world/person_builder.gd")
 const GameData = preload("res://scripts/core/game_data.gd")
 const SLOT_COLORS := [Color("#6FC3E8"), Color("#F5B942"), Color("#8FD46A")]
 const BITES := 7
+const SIPS := 3
 
 var archetype: String = ""
 var info: Dictionary = {}
@@ -53,6 +55,8 @@ var faded: bool = false       ## hidden while they stand in the way of a shot
 
 var bites_left: int = 0
 var _bite_clock: float = 0.0
+var _portions: int = BITES    ## bites in what they hold
+var _drink: Dictionary = {}   ## for after the food
 var _bubble: MeshInstance3D = null
 var _label: Label3D = null
 
@@ -117,22 +121,35 @@ func has_tag(tag: String) -> bool:
 	return info.get("tags", []).has(tag)
 
 # --- eating ---------------------------------------------------------------------------------
-## parts: the pieces of the hot dog as it was really made, see food_parts()
-func start_eating(parts: Array) -> void:
-	bites_left = BITES
+## meal: {dish, drink}, as the chef made them. The drink waits in the other hand.
+func start_eating(meal: Dictionary) -> void:
+	_drink = meal.get("drink", {})
 	rig.start_gesture("", 0.0) # hands free
-	_bite_clock = randf_range(0.5, 2.5)
-	rig.hold(Builder.food(parts))
-	rig.shrink_held(1.0)
 	rig.eating = true
+	if meal.has("dish"):
+		_take(meal["dish"], BITES)
+	else:
+		var drink := _drink
+		_drink = {}
+		_take(drink, SIPS)
 
-static func food_parts(build: Dictionary) -> Array:
-	var parts := ["food_paper", "food_classic"]
-	if build["bun_type"] == "sesame":
-		parts.append("food_sesame")
-	for id: String in build["sauces"] + build["garnishes"]:
-		parts.append("food_" + id)
-	return parts
+func _take(build: Dictionary, bites: int) -> void:
+	bites_left = bites
+	_portions = bites
+	_bite_clock = randf_range(0.5, 2.5)
+	var drinking := build.has("drink")
+	rig.hold_beside(null, false)
+	if not drinking and Food.bread(build["bread"]).get("plate", false) and build["bread"] != "paper" and rig.hold_beside(Builder.dish(build), true):
+		rig.hold(Builder.fork()) # the dish is in the other hand
+		rig.fork = true
+	else:
+		rig.hold(Builder.dish(build))
+		rig.fork = false
+		if not _drink.is_empty():
+			rig.hold_beside(Builder.dish(_drink), false)
+	rig.cup = drinking
+	rig.broad = not drinking and Food.bread(build["bread"]).has("layout")
+	rig.shrink_held(1.0)
 
 func is_eating() -> bool:
 	return bites_left > 0
@@ -144,22 +161,28 @@ func eat(delta: float) -> void:
 	if _bite_clock <= -1.2:
 		_bite_clock = randf_range(1.8, 4.2)
 		bites_left -= 1
-		rig.shrink_held(0.25 + 0.75 * bites_left / BITES)
-		if bites_left == 0:
+		rig.shrink_held(0.25 + 0.75 * bites_left / _portions)
+		if bites_left == 0 and not _drink.is_empty():
+			start_eating({"drink": _drink})
+		elif bites_left == 0:
 			stop_eating()
 
 func stop_eating() -> void:
 	bites_left = 0
 	rig.eating = false
 	rig.bite = 0.0
+	_drink = {}
 	rig.hold(null)
+	rig.hold_beside(null, false)
+	rig.fork = false
+	rig.cup = false
 
 # --- speech ---------------------------------------------------------------------------------
 func show_order(items: Array) -> void:
 	if _bubble == null:
 		_bubble = MeshInstance3D.new()
 		var quad := QuadMesh.new()
-		quad.size = Vector2(0.36, 0.36)
+		quad.size = Vector2(0.40, 0.40)
 		_bubble.mesh = quad
 		_bubble.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_bubble.position = Vector3(0.44, 1.66, 0.24) # beside the head, on the cart side
@@ -173,8 +196,7 @@ func show_order(items: Array) -> void:
 		_label.pixel_size = 0.0026
 		add_child(_label)
 	var waiting := items.filter(func(i: Dictionary) -> bool: return not i["done"])
-	var item: Dictionary = waiting[0]
-	_bubble.material_override = ProceduralAssets.create_customer_speech_bubble_material(item["sauces"], item["garnishes"], item["bun"], waiting.size(), item.get("toasted", false))
+	_bubble.material_override = FoodArt.order_bubble(waiting)
 	_bubble.visible = true
 	_label.position = Vector3(0.31, 1.81, 0.27)
 	_label.modulate = SLOT_COLORS[party.slot]

@@ -23,6 +23,9 @@ var sit_height: float = 0.0      ## height of the seat, 0 = standing
 var talking: bool = false
 var eating: bool = false
 var bite: float = 0.0            ## 0 = food at the chest, 1 = at the mouth
+var cup: bool = false            ## what they hold is a drink
+var broad: bool = false          ## wide food, like a toast: its edge goes to the mouth
+var fork: bool = false           ## they eat with a fork out of a dish in the other hand
 var laughing: float = 0.0        ## seconds left
 var gesture: String = ""         ## wave, phone, photo, selfie, stream, clap, dance, point, think, horns, peace, thumb, flex, shrug, stretch, cuddle
 var gesture_time: float = 0.0    ## seconds left
@@ -67,6 +70,8 @@ var _turned: Array[Quaternion] = [Quaternion.IDENTITY, Quaternion.IDENTITY]
 var _grip: Array[float] = [0.0, 0.0]                       ## how much each hand follows its target
 var _hand_at: Array[Transform3D] = [Transform3D(), Transform3D()]
 var _held: MeshInstance3D = null
+var _beside: MeshInstance3D = null ## in the left hand
+var _beside_open: bool = false     ## a dish on the palm rather than a glass in the fist
 var _tool: bool = false                                    ## held by a handle in the fist
 var _stuck: MeshInstance3D = null                          ## something on the face
 var _carries_bag: bool = false                             ## the left hand is taken
@@ -245,6 +250,19 @@ func hold(mesh: Mesh, as_tool: bool = false) -> void:
 		_held = MeshInstance3D.new()
 		_held.mesh = mesh
 		add_child(_held)
+
+## Something in the left hand: a dish on the open palm, or a drink. False if that hand is taken.
+func hold_beside(mesh: Mesh, open: bool) -> bool:
+	if _beside:
+		_beside.queue_free()
+		_beside = null
+	if mesh == null or _carries_bag or _umbrella:
+		return false
+	_beside_open = open
+	_beside = MeshInstance3D.new()
+	_beside.mesh = mesh
+	add_child(_beside)
+	return true
 
 ## Takes an umbrella in the left hand; false if that hand is taken.
 func carry_umbrella() -> bool:
@@ -472,6 +490,12 @@ func _use_hands(delta: float) -> void:
 		var stir := _clock * 2.1
 		aim[0] = [Vector3(0.20, 1.01, 0.46), Vector3(-0.35, -0.25, 1), Vector3(-0.3, -1, 0), "hold"]
 		aim[1] = [Vector3(-0.15 + 0.05 * sin(stir), 1.04 + 0.02 * sin(stir * 2.0), 0.42 + 0.05 * cos(stir)), Vector3(0.4, -0.35, 1), Vector3(0.6, -0.8, 0), "hold"]
+	elif cup:
+		var lift := smoothstep(0.0, 1.0, bite)
+		aim[1] = [(chest + Vector3(-0.145, -0.06, 0.11)).lerp(mouth + Vector3(-0.045, -0.075, 0.105), lift), Vector3(0.30, 0.15, 1).lerp(Vector3(0.75, 0.30, 0.55), lift), Vector3(1, 0, -0.25).lerp(Vector3(0.55, 0.10, -0.85), lift), "grip"]
+	elif fork:
+		var fed := smoothstep(0.0, 1.0, bite)
+		aim[1] = [(chest + Vector3(-0.05, 0.02, 0.16)).lerp(mouth + Vector3(-0.065, -0.045, 0.125), fed), Vector3(0.55, -0.15, 0.75).lerp(Vector3(0.80, 0.25, 0.15), fed), Vector3(0.45, -0.75, -0.45).lerp(Vector3(0.25, -0.45, -0.85), fed), "hold"]
 	elif eating or (_held and not gesture in PHONES):
 		var up := smoothstep(0.0, 1.0, bite)
 		aim[1] = [(chest + Vector3(-0.10, -0.03, 0.10)).lerp(mouth + Vector3(-0.030, -0.050, 0.115), up), Vector3(0.75, 0.30, 0.75).lerp(Vector3(0.62, 0.55, 0.10), up), Vector3(0.2, 0.75, -0.55).lerp(Vector3(0.35, 0.35, -0.85), up), "hold"]
@@ -510,6 +534,10 @@ func _use_hands(delta: float) -> void:
 		var way := signf(far.x) if absf(far.x) > 0.05 else 1.0
 		if way > 0.0:
 			aim[0] = [Vector3(clampf(far.x, 0.2, 0.55) + 0.13, _rest["arm_L"].y - 0.05, far.z - 0.10), Vector3(0.75, -0.35, 0.55), Vector3(0.1, -0.5, 0.8), "loose"]
+	if _beside and _beside_open:
+		aim[0] = [chest + Vector3(0.10, -0.10, 0.13), Vector3(-0.75, 0.05, 0.75), Vector3(0, 1, -0.05), "open"]
+	elif _beside:
+		aim[0] = [chest + Vector3(0.155, -0.09, 0.10), Vector3(-0.30, 0.10, 1), Vector3(-1, 0, -0.25), "grip"]
 	if umbrella_up: # this hand is busy, whatever the gesture
 		aim[0] = [chest + Vector3(0.145, -0.05, 0.09), Vector3(-0.30, 0.15, 1), Vector3(-1, 0, -0.25), "grip"]
 	if _carries_bag:
@@ -634,6 +662,11 @@ func _frame_up(up: Vector3) -> Basis:
 	return Basis(side, up, side.cross(up))
 
 func _place_held() -> void:
+	if _beside:
+		_beside.visible = _grip[0] > 0.4
+		var at: Transform3D = _hand_at[0]
+		var inside: Vector3 = at.origin + at.basis * ((_rest["middle_L"] - _rest["hand_L"]) * (0.95 if _beside_open else 0.85) + _palm[0] * (0.042 if _beside_open else 0.036))
+		_beside.transform = Transform3D(Basis.IDENTITY, inside)
 	if _held == null:
 		return
 	var acting := gesture in ACTS
@@ -648,6 +681,12 @@ func _place_held() -> void:
 	elif gesture in PHONES: # the screen looks back out of the palm, at its owner
 		var up := fingers.normalized().lerp(Vector3.UP, 0.65).slide(palm).normalized()
 		_held.transform = Transform3D(Basis(up.cross(-palm), up, -palm), hand.origin + fingers * 1.15 + palm * 0.026)
+	elif cup: # upright, and tipped towards the mouth
+		_held.transform = Transform3D(Basis.from_euler(Vector3(-0.75 * smoothstep(0.35, 1.0, bite), 0, 0)), hand.origin + fingers * 0.85 + palm * 0.036)
+	elif fork: # points at the dish, then at the mouth
+		var aims := Vector3(0.85, -0.55, 0.10).lerp(Vector3(0.45, 0.05, -0.90), smoothstep(0.0, 1.0, bite)).normalized()
+		var side := aims.cross(Vector3.UP).normalized()
+		_held.transform = Transform3D(Basis(aims, side.cross(aims), side), hand.origin + fingers * 0.95 + palm * 0.020)
 	else: # food lies across the hand and turns its end to the mouth for a bite
 		var turn := Basis.from_euler(Vector3(0.0, lerpf(0.30, -PI / 2.0 + 0.25, smoothstep(0.0, 1.0, bite)), 0.10))
-		_held.transform = Transform3D(turn.scaled_local(Vector3(left, 1.0, 1.0)), hand.origin + fingers * 1.0 + palm * 0.038)
+		_held.transform = Transform3D(turn.scaled_local(Vector3(left, 1.0, 1.0)), hand.origin + fingers * 1.0 + palm * 0.038 + (Vector3(0, -0.035, 0.030) * smoothstep(0.0, 1.0, bite) if broad else Vector3.ZERO))
