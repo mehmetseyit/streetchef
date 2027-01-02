@@ -27,14 +27,6 @@ func make_all() -> void:
 			var beat := fmod(t * float(voice[1]) + float(voice[2]), 1.0)
 			sum += (fmod(t * float(voice[0]) * (1.15 - 0.25 * way), 1.0) - 0.5) * pow(1.0 - beat, 2.0) * 0.35
 		return _smooth(sum, 0.30) * _edges(way, 0.10))
-	# A cheerful eight-note tune, hummed twice
-	var tune := [261.6, 329.6, 392.0, 329.6, 440.0, 392.0, 329.6, 293.7]
-	var phase := [0.0]
-	_make("hum", 6.0, func(t: float, way: float) -> float:
-		var note := fmod(t / 0.375, 8.0)
-		var inside := fmod(note, 1.0)
-		phase[0] += tune[int(note)] * (1.0 + 0.008 * sin(t * 33.0)) * 0.5 / RATE
-		return (sin(phase[0] * TAU) + 0.35 * sin(phase[0] * 2.0 * TAU) + 0.15 * sin(phase[0] * 3.0 * TAU)) * 0.28 * minf(1.0, sin(inside * PI) * 2.5) * _edges(way, 0.02))
 
 func _edges(way: float, width: float) -> float:
 	return minf(1.0, minf(way, 1.0 - way) / width)

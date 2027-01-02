@@ -83,7 +83,7 @@ func _pack_motions(data: PeopleData, motions: Dictionary) -> void:
 			clip.position_track_insert_key(place, f * step, Vector3(hips[f * 3], hips[f * 3 + 1], hips[f * 3 + 2]))
 		clip.optimize(0.004, 0.004, 3)
 		data.motions.add_animation(name, clip)
-		data.motion_info[name] = {"speed": float(m["speed"]), "length": float(m["length"]), "loop": bool(m["loop"]), "moment": float(m.get("moment", 0.0))}
+		data.motion_info[name] = {"speed": float(m["speed"]), "length": float(m["length"]), "loop": bool(m["loop"]), "moment": float(m.get("moment", 0.0)), "beat": float(m.get("beat", 0.0)), "travel": float(m.get("travel", 0.0))}
 
 func _read(path: String) -> Dictionary:
 	var index: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path + ".json"))

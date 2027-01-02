@@ -29,6 +29,8 @@ func update(delta: float, chef: Node3D) -> void:
 	for p in crowd.people:
 		if p.waiting > 0.0:
 			p.waiting -= delta
+		elif crowd.is_on_stage(p) and p.seat_height == 0.0:
+			_step_aside(p, delta)
 		elif p.is_walking():
 			_walk(p, delta, chef)
 		else:
@@ -69,6 +71,22 @@ func _stand(p: Node3D, delta: float) -> void:
 	p.velocity = Vector3.ZERO
 	p.rig.walking = false
 	p.turn_to(p.facing, delta, 3.2)
+
+## Off the dance floor, and a good look at it from there.
+func _step_aside(p: Node3D, delta: float) -> void:
+	var out: Vector3 = p.position - crowd.stage
+	out.y = 0.0
+	if out.length() > crowd.stage_radius - 0.35: # at the edge
+		p.turn_to(atan2(-out.x, -out.z), delta, 3.2)
+		p.velocity = Vector3.ZERO
+		p.rig.walking = false
+		return
+	p.velocity = p.velocity.move_toward(out.normalized() * 1.3 if out.length() > 0.05 else Vector3.LEFT, ACCELERATION * delta)
+	var after := _keep_on_ground(p.position, p.position + p.velocity * delta, delta)
+	p.position = Vector3(after.x, p.position.y, after.z)
+	p.rig.walking = true
+	p.rig.walk_speed = p.velocity.length()
+	p.turn_to(atan2(p.velocity.x, p.velocity.z), delta, 6.0)
 
 # --- walking --------------------------------------------------------------------------------
 func _walk(p: Node3D, delta: float, chef: Node3D) -> void:

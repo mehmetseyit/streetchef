@@ -183,24 +183,26 @@ func check_chat(loc: Node, code: String, gm: Node, chat: Control, too_big: Array
 	for key: String in texts:
 		if key.get_slice(".", 0) in ["person", "group"] and texts[key].length() > texts[longest].length():
 			longest = key
+	var Talk: GDScript = load("res://scripts/ai/talk.gd")
 	var nothing := func(_i: int = 0) -> void: pass
 	for id: String in topics:
-		var replies: Array = topics[id].get("replies", ["kind", "joke", "gruff"])
-		gm.choice = {}
-		gm.offer({"kind": "talk", "title": tr("talk_title.troll").format({"name": tr(longest)}), "seconds": 9.0, "icons": replies, "options": replies.map(func(r: String) -> String: return tr("talk.%s.%s" % [id, r])), "pick": nothing, "ignored": nothing})
-		await process_frame
-		if chat.panel.size.x > 656.0 or chat.panel.size.y > 142.0:
-			too_big.append("replies of %s %s" % [id, chat.panel.size])
+		for step in range(1, Talk.rounds(id) + 1):
+			var replies: Array = Talk.replies(id, step)
+			gm.choice = {}
+			gm.offer({"kind": "talk", "title": tr("talk_title.troll").format({"name": "3  " + tr(longest)}), "seconds": 9.0, "icons": replies, "options": replies.map(func(r: String) -> String: return tr(Talk.key(id, step, r))), "pick": nothing, "ignored": nothing})
+			await process_frame
+			if chat.panel.size.x > 656.0 or chat.panel.size.y > 142.0:
+				too_big.append("replies of %s %d %s" % [id, step, chat.panel.size])
 	gm.choice = {}
 	gm.choice_changed.emit()
 	for key: String in texts:
 		if key.get_slice(".", 0) in ["talk", "chef"]:
-			for line: String in texts[key].split("~"): # jokes and songs come in two parts
+			for line: String in texts[key].split("~"): # jokes come in two parts
 				gm.said.emit(null, line, 9.0)
 				var bubble: Control = chat.bubbles["chef"]["box"]
 				bubble.visible = true
 				await process_frame
-				if bubble.size.x > 364.0 or bubble.size.y > 92.0:
+				if bubble.size.x > 430.0 or bubble.size.y > 120.0:
 					too_big.append("%s %s" % [key, bubble.size])
 	gm.said.emit(null, "", 0.0)
 

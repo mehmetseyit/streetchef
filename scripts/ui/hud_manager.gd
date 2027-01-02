@@ -67,6 +67,7 @@ func _ready() -> void:
 		picker.station = station
 		station.connect("picking", picker.open)
 	
+	GameManager.said.connect(func(_who: Node3D, _text: String, _seconds: float) -> void: _highlight_ticket(int(_last_state.get("suits_ticket", -1))))
 	GameManager.tickets_changed.connect(_refresh_tickets)
 	GameManager.temper.changed.connect(_refresh_chef_meter)
 	_setup_settings_panel()
@@ -333,6 +334,13 @@ func _highlight_ticket(ticket_id: int) -> void:
 		var suits: bool = ticket_id != -1 and card["ticket_id"] == ticket_id
 		card["style"].bg_color = Color(0.20, 0.34, 0.30, 0.95) if suits else Color(0.13, 0.19, 0.22, 0.90)
 		card["style"].border_width_left = 8 if suits else 2
+		# The card of whoever is talking lights up in the colour of the outline around them
+		var talker = GameManager.talker
+		var talks: bool = is_instance_valid(talker) and card["ticket_id"] != -1 and talker.party.ticket.get("id", -2) == card["ticket_id"]
+		card["style"].set_expand_margin_all(4.0 if talks else 0.0)
+		if talks:
+			card["style"].bg_color = card["style"].bg_color.lerp(card["style"].border_color, 0.28)
+			card["style"].border_width_left = 8
 
 func _update_board(dishes: Array) -> void:
 	board_label.text = tr("board.empty")

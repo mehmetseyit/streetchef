@@ -59,7 +59,9 @@ Each stage ends playable and tested, and then waits until it has been played by 
 
 - [x] Chat while the food cooks: you pick replies, and customers remember them
 - [x] Needs, moods and memory for customers, with written lines in both languages, all offline
-- [x] Good streak: knife and spatula stunts, singing, jokes, bigger tips and a growing crowd
+- [x] Good streak: knife and spatula stunts, dancing in the street with four different dances, jokes, bigger tips and a growing crowd
+- [x] Conversations of two or three rounds that stay on one subject, and follow-ups on later visits
+- [x] The customer who is talking has a coloured outline, a speech bubble with their number and name, and a lit order card
 - [x] Bad streak: grumbling, bleeped curses and flying utensils
 - [x] Anger meter: when it is full you can throw, kick or calm down; wait too long and he snaps on his own
 - [x] Trolls who can get a tomato in the face or be kicked off the street

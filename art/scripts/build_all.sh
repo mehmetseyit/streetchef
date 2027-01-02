@@ -3,6 +3,7 @@
 #   ./build_all.sh              everything
 #   ./build_all.sh town cart    only the named assets (town kitchen cart events show food people)
 #   The pictures on the buttons: blender -b --factory-startup -P food_icons.py (after food)
+#   The music for the dances: python3 dance_music.py
 #   NO_AO=1 ./build_all.sh town much faster preview without baked shading
 cd "$(dirname "$0")"
 export PEOPLE_CACHE="${PEOPLE_CACHE:-/tmp/street_people}"

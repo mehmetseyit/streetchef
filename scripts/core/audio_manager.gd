@@ -4,6 +4,8 @@ var sfx_player: AudioStreamPlayer
 var ui_player: AudioStreamPlayer
 var sizzle_player: AudioStreamPlayer
 var bgm_player: AudioStreamPlayer
+var dance_player: AudioStreamPlayer
+const BGM_VOLUME := -14.0
 const SAMPLE_RATE: int = 22050
 const SoundMaker = preload("res://scripts/core/sound_maker.gd")
 
@@ -33,14 +35,35 @@ func _ready() -> void:
 	
 	bgm_player = AudioStreamPlayer.new()
 	bgm_player.bus = &"Music"
-	bgm_player.volume_db = -14.0
+	bgm_player.volume_db = BGM_VOLUME
 	bgm_player.stream = _create_lofi_rhodes_loop()
 	add_child(bgm_player)
 	bgm_player.play()
 
+	dance_player = AudioStreamPlayer.new()
+	dance_player.bus = &"Music"
+	add_child(dance_player)
+
+## Music for one of the chef's dances (assets/audio, made by art/scripts/dance_music.py), from a given second on.
+func play_dance(id: String, from: float) -> void:
+	dance_player.stream = load("res://assets/audio/%s.ogg" % id)
+	dance_player.volume_db = -8.0
+	dance_player.play(from)
+	_fade(bgm_player, -60.0, 0.6)
+
+func stop_dance(seconds: float = 0.5) -> void:
+	if dance_player.playing:
+		_fade(dance_player, -60.0, seconds).tween_callback(dance_player.stop)
+		_fade(bgm_player, BGM_VOLUME, 2.0)
+
+func _fade(player: AudioStreamPlayer, volume: float, seconds: float) -> Tween:
+	var tween := create_tween()
+	tween.tween_property(player, "volume_db", volume, seconds)
+	return tween
+
 func _exit_tree() -> void:
 	_wait_for_maker()
-	for p in [bgm_player, sizzle_player, sfx_player, ui_player] + _voices.values():
+	for p in [bgm_player, dance_player, sizzle_player, sfx_player, ui_player] + _voices.values():
 		if p:
 			p.stop()
 			p.stream = null

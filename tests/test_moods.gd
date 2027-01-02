@@ -56,11 +56,15 @@ func run() -> void:
 	show = current_scene.get_node("Show")
 	station = current_scene.get_node("CookingStation")
 	station.interact(current_scene.get_node("Player"))
-	check_topics()
-	await check_talks()
-	await check_temper()
-	await check_shows()
-	await check_guest_book()
+	var part := OS.get_environment("PART") # run_all.sh runs the parts side by side; without one, all of them
+	if part in ["", "talks"]:
+		check_topics()
+		await check_talks()
+	if part in ["", "temper"]:
+		await check_temper()
+		await check_guest_book()
+	if part in ["", "shows"]:
+		await check_shows()
 	print("RESULT|fails=%d" % fails)
 	quit(1 if fails else 0)
 
@@ -73,15 +77,25 @@ func check_topics() -> void:
 	var strangers := []
 	var rude := []
 	for id: String in topics:
-		var replies: Array = topics[id].get("replies", ["kind", "joke", "gruff"])
-		for key: String in ["say"] + replies + replies.map(func(r: String) -> String: return r + "_re"):
-			if not texts.has("talk.%s.%s" % [id, key]):
-				missing.append("%s.%s" % [id, key])
+		var steps: int = crowd.Talk.rounds(id)
+		if steps < 2:
+			missing.append(id + " is over at once")
+		var replies := []
+		for step in range(1, steps + 1):
+			var here: Array = crowd.Talk.replies(id, step)
+			replies += here
+			if here.size() != 3:
+				missing.append("%s %d: %s" % [id, step, here])
+			for reply: String in here:
+				if not texts.has(crowd.Talk.key(id, step, reply + "_re")):
+					missing.append("%s.%d.%s_re" % [id, step, reply])
+		if topics[id].has("young") != replies.has("treat"):
+			missing.append(id + ": treats are for the young ones")
 		for who: String in topics[id]["who"]:
 			if not who in ["adult", "senior", "teen", "role:fan", "role:troll", "group:couple"] and not people.has(who):
 				strangers.append("%s: %s" % [id, who])
 			var young: bool = who == "teen" or people.get(who, {}).get("age", "adult") in ["teen", "child"]
-			if young == replies.has("gruff"):
+			if young == replies.has("gruff") or young != topics[id].has("young"):
 				rude.append("%s: %s" % [id, who])
 	check("every conversation is complete", missing.is_empty() and strangers.is_empty(), str(missing) + str(strangers))
 	check("the chef is never gruff with the young ones", rude.is_empty(), rude)
@@ -94,6 +108,7 @@ func check_talks() -> void:
 	# Everybody finds something to say
 	var silent := []
 	var odd := []
+	var unclear := []
 	for id: String in ["office_worker", "nurse", "punk_teen", "schoolkid", "grandmother", "police_officer", "student"]:
 		var p := await bring(id)
 		if p.party.state != "order":
@@ -102,33 +117,60 @@ func check_talks() -> void:
 		if not await until(12.0, func() -> bool: return not gm.choice.is_empty()):
 			silent.append(id)
 			continue
-		if p.is_minor() != gm.choice["icons"].has("treat"):
+		if crowd.talk.speaking != p or p.rig.is_ready() and p.rig._body.material_overlay == null or gm.talker != p:
+			unclear.append(id)
+		if p.is_minor() and gm.choice["icons"].has("gruff"):
 			odd.append(id)
 		var before: float = p.mood
 		gm.choose(0)
-		await wait(2.0)
+		await wait(3.2)
 		if p.mood <= before:
 			odd.append(id + " did not like kindness")
 		var nudged: float = gm.temper.mood
-		await until(6.0, func() -> bool: return crowd.talk.speaking == null)
+		# They carry on with the subject, round after round
+		var answers := 1
+		while crowd.talk.speaking == p:
+			await until(12.0, func() -> bool: return not gm.choice.is_empty() or crowd.talk.speaking == null)
+			if gm.choice.is_empty():
+				break
+			answers += 1
+			gm.choose(answers % 3)
+			await wait(0.2)
+		if answers < 2:
+			odd.append("%s: %d answers" % [id, answers])
+		if p.rig.is_ready() and p.rig._body.material_overlay != null:
+			unclear.append(id + " still lit up")
 		if p.party.chatting or nudged < 0.0:
 			odd.append(id + " still chatting")
 	check("everybody has something to say", silent.is_empty(), silent)
 	check("and the replies suit their age and mood", odd.is_empty(), odd)
+	check("whoever is talking has an outline", unclear.is_empty(), unclear)
 	# A treat costs nothing and makes them happy
 	var kid := await bring("skater_teen")
 	await until(12.0, func() -> bool: return not gm.choice.is_empty())
-	gm.choose(2)
-	await wait(2.0)
+	while not gm.choice["icons"].has("treat"): # offered at the end of the talk
+		gm.choose(0)
+		await until(12.0, func() -> bool: return not gm.choice.is_empty())
+	gm.choose(gm.choice["icons"].find("treat"))
+	await wait(4.0)
 	var item: Dictionary = kid.party.ticket["items"][0]
 	check("a treat is on the house", kid.party.ticket["treat"])
 	var result: Dictionary = gm.deliver({"drink": item["drink"]} if item.has("drink") else item.merged({"doneness": 1.0}))
 	check("and earns no money", result["ok"] and result["paid"] == 0.0)
+	# The food comes first
+	var eater := await bring("nurse")
+	await until(12.0, func() -> bool: return not gm.choice.is_empty())
+	gm.choose(0)
+	await wait(0.5)
+	for what: Dictionary in eater.party.ticket["items"].duplicate():
+		gm.deliver({"drink": what["drink"]} if what.has("drink") else what.merged({"doneness": 1.0}))
+	await wait(4.0)
+	check("serving them ends the talk", crowd.talk.speaking == null and gm.choice.is_empty() and not eater.party.chatting and eater.rig._outlined.is_empty())
 	# Silence does no harm
 	var quiet := await bring("office_worker")
 	await until(12.0, func() -> bool: return not gm.choice.is_empty())
 	var calm: float = gm.temper.anger
-	await until(20.0, func() -> bool: return gm.choice.is_empty())
+	await until(22.0, func() -> bool: return gm.choice.is_empty())
 	check("no answer is fine too", gm.choice.is_empty() and is_zero_approx(gm.temper.anger - calm) and quiet.party.state == "order")
 
 func check_temper() -> void:
@@ -190,11 +232,21 @@ func check_shows() -> void:
 		check(what + ": and walk off", is_instance_valid(troll) and troll.is_walking() and absf(troll.rig.rotation.x) < 0.01 and crowd.people.count(troll) == 1, troll.position)
 		check(what + ": on open ground", crowd.on_street(troll.position).distance_to(Vector3(troll.position.x, 0, troll.position.z)) < 0.25)
 	await bring("student")
-	for what: String in ["fling", "shout", "song", "joke", "stunt", "stunt", "stunt", "stunt"]:
+	var danced := {}
+	for what: String in ["fling", "shout", "joke", "dance", "dance", "dance", "dance", "stunt", "stunt", "stunt", "stunt"]:
 		var money: float = gm.money
 		show.perform(what)
-		await until(25.0, func() -> bool: return not gm.show_running)
-		check("%s %s" % [what, show._last_stunt if what == "stunt" else ""], not gm.show_running and show._things.is_empty() and (gm.money > money) == (what in ["song", "joke", "stunt"]))
+		var views := {}
+		var clock := 0.0
+		while gm.show_running and clock < 45.0:
+			await process_frame
+			clock += root.get_process_delta_time()
+			views[show.camera.global_position.snappedf(2.0)] = true
+		if what == "dance":
+			danced[show.dance._last] = true
+			check("the walk and the dance are seen from many sides", views.size() >= 6, views.size())
+		check("%s %s" % [what, show._last_stunt if what == "stunt" else show.dance._last if what == "dance" else ""], not gm.show_running and show._things.is_empty() and (gm.money > money) == (what in ["dance", "joke", "stunt"]))
+	check("there are at least three dances", show.dance.DANCES.size() >= 3 and danced.size() >= 2, danced.keys())
 	# Skipping jumps to the end
 	var troll := await bring("student", "troll")
 	gm.temper.annoy(1.0)

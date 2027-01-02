@@ -49,6 +49,8 @@ var talk: Node = Talk.new()
 var troll_clock: float = 60.0
 var watch_clock: float = 6.0
 var clock: float = 0.0
+var stage: Vector3 = Vector3.ZERO           ## middle of the chef's dance floor
+var stage_radius: float = 0.0               ## nobody walks onto it; 0 = there is none
 var door_free_at: Dictionary = {}
 var next_arrival: float = 0.0
 var shelters: Array = Places.DOORS.map(func(d: Dictionary) -> Vector3: return d["outside"]) + Places.SIGHTS.map(func(s: Array) -> Vector3: return s[0])
@@ -651,6 +653,30 @@ func _stop_watching(party: RefCounted) -> void:
 		party.errands = [1]
 		_next_errand(party)
 
+## Clears a round place on the street. Whoever is on it steps aside, whoever comes along stops at the edge to watch.
+func open_stage(middle: Vector3, radius: float) -> void:
+	stage = middle
+	stage_radius = radius
+	for p in people:
+		if not p.indoors and not p.is_walking() and not p.is_eating() and p.position.distance_to(middle) < radius + 7.0:
+			p.rig.start_gesture("", 0.0)
+			p.rig.talking = false
+			if p.seat_height == 0.0:
+				var before: float = p.facing
+				_face_point(p, middle)
+				p.set_meta("before", [before, p.facing])
+
+func close_stage() -> void:
+	stage_radius = 0.0
+	for p in people:
+		if p.has_meta("before"):
+			if p.facing == p.get_meta("before")[1]: # otherwise they have found something else to do
+				p.facing = p.get_meta("before")[0]
+			p.remove_meta("before")
+
+func is_on_stage(p: Node3D) -> bool:
+	return stage_radius > 0.0 and not p.indoors and Vector2(p.position.x - stage.x, p.position.z - stage.z).length() < stage_radius
+
 # --- when the chef loses his temper ---------------------------------------------------------
 ## The customer is out of the queue and out of everybody's hands until send_off().
 func take_out(party: RefCounted) -> void:
@@ -718,7 +744,8 @@ func _process(delta: float) -> void:
 		p.face_bubble_to(camera_position)
 		if p.rig.has_umbrella():
 			p.rig.umbrella_up = not p.indoors and not _is_sheltered(p.position)
-	social.update(delta)
+	if stage_radius == 0.0:
+		social.update(delta)
 
 func _update_party(party: RefCounted, delta: float) -> void:
 	match party.state:

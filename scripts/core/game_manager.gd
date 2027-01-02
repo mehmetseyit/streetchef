@@ -86,6 +86,7 @@ var guests: RefCounted = GuestBook.new()
 ## What the player can decide right now, or {}: {kind, title, options: [text], seconds, left, pick: Callable(index), ignored: Callable}
 var choice: Dictionary = {}
 const CHOICE_RANK := {"talk": 0, "show": 1, "temper": 2} ## the more urgent one replaces the other
+var talker = null ## the customer the chef is talking with
 var show_running: bool = false ## an outside shot of the chef: time, grill and customers wait
 
 func _ready() -> void:
@@ -167,9 +168,11 @@ func _wait_for_choice(delta: float) -> void:
 		if choice["left"] <= 0.0:
 			ignore_choice()
 
-func _forget_choice() -> void:
-	choice = {}
-	choice_changed.emit()
+## Takes the buttons away without an answer: of one kind, or whatever is there.
+func forget_choice(kind: String = "") -> void:
+	if kind.is_empty() or choice.get("kind", "") == kind:
+		choice = {}
+		choice_changed.emit()
 
 ## Coins from people who enjoyed the show.
 func add_tips(amount: float) -> void:
@@ -208,7 +211,7 @@ func start_day() -> void:
 		temper.new_day()
 	tickets.clear()
 	tickets_changed.emit()
-	_forget_choice()
+	forget_choice()
 	is_day_active = true
 	_begin_event()
 	change_state(GameState.GAMEPLAY_ROAM)
@@ -232,7 +235,7 @@ func street_event() -> Dictionary:
 func end_day() -> void:
 	is_day_active = false
 	is_cooking_station_active = false
-	_forget_choice()
+	forget_choice()
 	AudioManager.set_sizzle_active(false)
 	tickets.clear()
 	tickets_changed.emit()

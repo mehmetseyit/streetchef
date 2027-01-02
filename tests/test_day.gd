@@ -76,6 +76,7 @@ func run() -> void:
 	var wanted := {}
 	var ordering := {}
 	var turned_away := {}
+	var away := {}
 	var time := 0.0
 	var thinking := 0.0
 	var show: Node3D = current_scene.get_node("Show")
@@ -89,7 +90,7 @@ func run() -> void:
 		if gm.show_running: # the clock waits; most shows are cut short
 			if show.running != last_show:
 				last_show = show.running
-				if randf() < 0.7:
+				if randf() < 0.85:
 					show._skip = true
 			continue
 		last_show = ""
@@ -113,7 +114,7 @@ func run() -> void:
 				opened[ticket["id"]] = time
 				untoasted += ticket["items"].filter(func(i: Dictionary) -> bool: return i.get("dish", "") == "hot_dog" and i["toasted"] != rain).size()
 		next_serve -= delta
-		if next_serve <= 0.0 and not gm.tickets.is_empty():
+		if next_serve <= 0.0 and not gm.tickets.is_empty() and time - opened[gm.tickets[0]["id"]] > 8.0: # cooking takes a moment
 			var ticket: Dictionary = gm.tickets[0]
 			var item: Dictionary = ticket["items"].filter(func(i: Dictionary) -> bool: return not i["done"])[0]
 			waits.append(time - opened[ticket["id"]])
@@ -123,7 +124,8 @@ func run() -> void:
 		for party in crowd.counter:
 			if party and party.state in ["order", "served"] and not party.leader().is_walking():
 				ordering[party] = ordering.get(party, 0.0) + delta
-				if ordering[party] > 1.5 and absf(wrapf(party.leader().rotation.y - PI, -PI, PI)) > 0.4:
+				away[party] = away.get(party, 0.0) + delta if absf(wrapf(party.leader().rotation.y - PI, -PI, PI)) > 0.4 else 0.0
+				if away[party] > 1.5: # a moment to turn round after a show is fine
 					turned_away["%s %.1f" % [party.kind, party.leader().rotation.y]] = true
 		most = maxi(most, crowd.people.size())
 		worst_queue = maxi(worst_queue, crowd.queue.size())
@@ -170,7 +172,7 @@ func run() -> void:
 	check("customers keep coming", gm.daily_served_count >= [14, 18, 16, 15][part] * (0.85 if rain else 1.0), "%d served, $%.0f, longest line %d" % [gm.daily_served_count, paid, worst_queue])
 	check("customers chat with the chef", chosen.get("talk", 0) >= [1, 6, 6, 6][part], "%s, %d chats, %d thrown, %d kicked, best streak %d" % [chosen, gm.temper.chats, gm.temper.thrown, gm.temper.kicked, gm.temper.best_streak])
 	check("trolls come, and watchers too", roles.has("troll") and young_roles.is_empty(), "%s, %d remembered" % [roles.keys(), gm.guests.guests.size()])
-	check("they order all kinds of things", wanted.size() >= 8, wanted)
+	check("they order all kinds of things", wanted.size() >= [8, 8, 8, 6][part], wanted) # at night most want a hot dog
 	waits.sort()
 	print("INFO|wait after ordering: middle %.0f s, longest %.0f s" % [waits[waits.size() / 2], waits[-1]])
 	check("nobody gets stuck", longest_stuck < 6.0, "%.1f s, %s" % [longest_stuck, stuck_where])

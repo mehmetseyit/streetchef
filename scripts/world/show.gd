@@ -1,17 +1,17 @@
 extends Node3D
-## The chef's big moments, seen from outside the cart: stunts, songs and jokes after a good streak, and
+## The chef's big moments, seen from outside the cart: stunts, dances and jokes after a good streak, and
 ## tomatoes, kicks and flying spatulas when he boils over. Time, grill and customers wait meanwhile,
 ## and a click skips to the end.
 
 const ModelLibrary = preload("res://scripts/world/model_library.gd")
 const Rig = preload("res://scripts/world/character_rig.gd")
+const Juggling = preload("res://scripts/world/juggling.gd")
+const DanceShow = preload("res://scripts/world/dance_show.gd")
 const CHEF := Vector3(-0.05, 0.0, -1.20)
 const GRAVITY := 9.0
 const DECIDE_SECONDS := 10.0
-const STUNTS := ["juggle", "spatula", "drum", "chicken"]
-## Three-ball cascade: seconds per beat, and how long a hand keeps each one
-const BEAT := 0.33
-const DWELL := 0.40
+const STUNTS := ["juggle", "blades", "spatula", "drum"]
+const GOOD_DEEDS := ["stunt", "dance", "joke"]
 
 var crowd: Node3D
 var station: Node3D
@@ -23,9 +23,12 @@ var _skip: bool = false
 var _view: Array = [Vector3.ZERO, Vector3.ZERO, 50.0]
 var _drift: Vector3 = Vector3.ZERO
 var _room: float = 0.5           ## how close to the subject people may stand in front of it
+var _mover: Callable             ## (seconds since the cut, delta) -> [from, to, fov]: a camera that travels
+var _since_cut: float = 0.0
 var _shake: float = 0.0
 var _last_stunt: String = ""
 var _things: Array = []          ## props to clear away
+var dance: RefCounted = DanceShow.new(self)
 
 func setup(the_crowd: Node3D, the_station: Node3D, the_player: Node3D) -> void:
 	crowd = the_crowd
@@ -62,8 +65,8 @@ func _on_grumbled(bad_ones: int) -> void:
 func _on_earned_show() -> void:
 	var streak: int = GameManager.temper.streak
 	GameManager.offer({"kind": "show", "title": tr("show.title").format({"count": streak}), "seconds": DECIDE_SECONDS,
-		"options": [tr("show.stunt"), tr("show.song"), tr("show.joke")], "icons": ["stunt", "song", "joke"],
-		"pick": func(i: int) -> void: perform(["stunt", "song", "joke"][i]), "ignored": func() -> void: pass})
+		"options": GOOD_DEEDS.map(func(what: String) -> String: return tr("show." + what)), "icons": GOOD_DEEDS,
+		"pick": func(i: int) -> void: perform(GOOD_DEEDS[i]), "ignored": func() -> void: pass})
 
 func _on_boiled_over() -> void:
 	var target: Node3D = crowd.talk.troll()
@@ -110,10 +113,10 @@ func perform(what: String, target: Node3D = null) -> void:
 	_place_chef(CHEF, 0.0)
 	chef.cooking = false
 	chef.look = Vector2.ZERO
-	chef.sour = 0.0 if what in ["stunt", "song", "joke"] else 1.0
+	chef.sour = 0.0 if what in GOOD_DEEDS else 1.0
 	match what:
 		"stunt": await _stunt()
-		"song": await _song()
+		"dance": await dance.run()
 		"joke": await _joke()
 		"throw": await _throw(target)
 		"kick": await _kick(target)
@@ -129,12 +132,16 @@ func _clear_things() -> void:
 
 func _end() -> void:
 	_clear_things()
+	_mover = Callable()
+	dance.clean_up()
 	for p in crowd.people:
 		p.faded = false
 		p.quiet_bubble(p == crowd.talk.speaking)
 	chef.hold(null)
 	chef.start_gesture("", 0.0)
 	chef.talking = false
+	chef.walking = false
+	chef.look = Vector2.ZERO
 	chef.cooking = true
 	chef.sour = 0.0
 	player.chef_visual.top_level = false
@@ -157,8 +164,18 @@ func _place_chef(at: Vector3, yaw: float) -> void:
 ## room: a long view over many heads keeps everybody further away than this.
 func _shot(from: Vector3, to: Vector3, fov: float = 46.0, drift: Vector3 = Vector3.ZERO, room: float = 0.5) -> void:
 	_room = room
+	_mover = Callable()
 	_view = [from, to, fov]
 	_drift = drift
+	_aim_camera()
+	camera.make_current()
+
+## Cuts to what _mover films.
+func _cut_to() -> void:
+	_since_cut = 0.0
+	_drift = Vector3.ZERO
+	_room = 0.9
+	_view = _mover.call(0.0, 1.0)
 	_aim_camera()
 	camera.make_current()
 
@@ -172,10 +189,14 @@ func _process(delta: float) -> void:
 		return
 	_shake = maxf(0.0, _shake - delta * 2.2)
 	_view[0] += _drift * delta
+	if _mover.is_valid():
+		_since_cut += delta
+		_view = _mover.call(_since_cut, delta)
 	_aim_camera()
 	# Nobody stands in the picture, and nobody orders just now
 	var from: Vector3 = _view[0]
 	var to: Vector3 = _view[1]
+	var star := from.distance_to(chef.middle()) + 0.2
 	for p in crowd.people:
 		var line := Vector2(to.x - from.x, to.z - from.z)
 		var at := Vector2(p.position.x - from.x, p.position.z - from.z)
@@ -183,6 +204,8 @@ func _process(delta: float) -> void:
 		var along := at.dot(line) / maxf(0.01, reach)
 		var aside := absf(at.cross(line)) / maxf(0.01, reach)
 		p.faded = p.party.state != "show" and (at.length() < 0.8 or along > -0.3 and along < reach - _room and aside < 0.38 + 0.20 * maxf(0.0, along))
+		if crowd.stage_radius > 0.0 and p.party.state != "show": # a dance has no heads in front of it
+			p.faded = p.faded or at.length() < star and along > -0.3
 		p.quiet_bubble(true)
 
 ## Lets some seconds of the show pass; each(t) is called every frame. Skipping jumps to the end.
@@ -208,19 +231,21 @@ func _front() -> void:
 func _crowd_view() -> void:
 	_shot(Vector3(1.15, 2.05, -2.35), Vector3(-0.35, 1.25, 3.2), 58.0, Vector3(-0.15, 0.0, 0.10), 9.0)
 
-func _finish_show() -> void:
+## at: where the chef stands. film: points the camera at the crowd.
+func _finish_show(at: Vector3 = CHEF, film: Callable = _crowd_view) -> void:
 	_clear_things()
 	chef.hold(null)
 	chef.talking = false
-	_crowd_view()
+	chef.look = Vector2.ZERO
+	film.call()
 	AudioManager.play("cheer")
-	crowd.social.applaud("cheer", CHEF)
+	crowd.social.applaud("cheer", at)
 	chef.start_gesture("bow", 3.4)
 	var fans: int = crowd.watching().size()
 	var amount := snappedf(1.0 + 0.75 * fans + 0.25 * clampi(GameManager.temper.streak, 0, 20), 0.25)
 	var coins := []
 	for i in mini(4 + fans, 14):
-		coins.append([_thing("Coin"), Vector3(randf_range(-2.0, 2.0), 1.3, randf_range(2.2, 4.0)), Vector3(randf_range(-0.7, 0.6), 1.10, randf_range(-0.25, 0.25)), randf() * 0.8])
+		coins.append([_thing("Coin"), at + Vector3(randf_range(-2.0, 2.0), 1.3, randf_range(3.4, 5.2)), at + (Vector3(randf_range(-0.7, 0.6), 1.10, randf_range(0.95, 1.45)) if at == CHEF else Vector3(randf_range(-0.8, 0.8), 0.01, randf_range(0.5, 1.1))), randf() * 0.8])
 	await _play(2.6, func(t: float) -> void:
 		for c: Array in coins:
 			var way := clampf((t - c[3]) / 0.8, 0.0, 1.0)
@@ -239,7 +264,8 @@ func _stunt() -> void:
 	say("chef.stunt", 2.4)
 	match _last_stunt:
 		"juggle": await _juggle()
-		"spatula": await _spin_spatula()
+		"blades": await _juggle_blades()
+		"spatula": await _toss_spatula()
 		"drum":
 			chef.hold(ModelLibrary.mesh("show", "Spatula"), true)
 			chef.start_gesture("drum", 9.0)
@@ -248,80 +274,58 @@ func _stunt() -> void:
 				if t >= beat[0] and not _skip:
 					beat[0] = t + [0.18, 0.18, 0.36].pick_random()
 					AudioManager.play("drum", randf_range(0.8, 1.4)))
-		"chicken":
-			chef.start_gesture("chicken", 9.0)
-			AudioManager.play("hum", 1.3)
-			await _play(4.6)
 	await _finish_show()
 
-## Sausages; knives once he is really on a roll.
+## Three tomatoes: crossing first, then columns with a quick pass below, and crossing again.
 func _juggle() -> void:
-	var sharp: bool = GameManager.temper.streak >= 10
+	var throws := [3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 1, 4, 4, 1, 4, 4, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3]
+	await _perform_juggling(Juggling.new(throws, 3, false, 0.045), _thing.bind("Tomato"), 8.4)
+
+## Spatulas that turn once in the air and are caught by the handle; knives once he is really on a roll.
+func _juggle_blades() -> void:
+	var what := "Knife" if GameManager.temper.streak >= 10 else "Spatula"
+	var throws := [3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 2, 3, 4, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]
+	await _perform_juggling(Juggling.new(throws, 3, true, 0.022, 0.12, 0.36), _thing.bind(what), 8.2)
+
+## One spatula from hand to hand, and twice turning back to the same one.
+func _toss_spatula() -> void:
+	var throws := [3, 0, 0, 3, 0, 0, 4, 0, 0, 0, 3, 0, 0, 4, 0, 0, 0, 4, 0, 0, 0, 3, 0, 0]
+	await _perform_juggling(Juggling.new(throws, 1, true, 0.022, 0.12, 0.36, 0.7), _thing.bind("Spatula"), 7.6)
+
+func _perform_juggling(juggling: RefCounted, prop: Callable, seconds: float) -> void:
 	var props := []
-	for i in 3:
-		props.append(_thing("Knife") if sharp else _thing("Sausage", "kitchen"))
-	chef.start_gesture("juggle", 9.0)
-	var hand_in := Vector3(0.11, 1.16, 0.40)
-	var hand_out := Vector3(0.27, 1.18, 0.37)
-	var flight := 3.0 * BEAT - DWELL
-	var up := GRAVITY * flight / 2.0
-	var side := func(at: Vector3, left: bool) -> Vector3: return at if left else Vector3(-at.x, at.y, at.z)
-	var scoop := func(way: float, left: bool) -> Vector3: return side.call(hand_out.lerp(hand_in, way) - Vector3(0, 0.07 * sin(way * PI), 0), left)
-	await _play(5.0, func(t: float) -> void:
-		for i in 3:
-			var clock := t / BEAT + i # one throw per beat, left and right in turn
-			var throws := floori(clock / 3.0)
-			var since := (clock - throws * 3.0) * BEAT
-			var from_left := (throws * 3 - i) % 2 == 0
-			var at: Vector3
-			if since < flight:
-				at = (side.call(hand_in, from_left) as Vector3).lerp(side.call(hand_out, not from_left), since / flight)
-				at.y += up * since - 0.5 * GRAVITY * since * since
-			else:
-				at = scoop.call((since - flight) / DWELL, not from_left)
-			props[i].global_position = chef.to_global(at + Vector3(0, 0.03, 0.02))
-			props[i].rotation = Vector3((t + i * 0.37) * 9.5, 0.3, 0.2 * i)
-		for hand in 2: # a hand keeps one for DWELL seconds out of every two beats
-			var clock := fposmod(t / BEAT + (0.0 if hand == 0 else 1.0), 2.0) * BEAT
-			var holding := clock - (2.0 * BEAT - DWELL)
-			chef.juggling[hand] = scoop.call(holding / DWELL, hand == 0) if holding >= 0.0 else side.call(hand_in.lerp(hand_out, clock / (2.0 * BEAT - DWELL)), hand == 0))
-
-## Up it goes, twice, turning all the way.
-func _spin_spatula() -> void:
-	var tool := _thing("Spatula")
-	chef.start_gesture("juggle", 9.0)
-	var hand := Vector3(-0.24, 1.18, 0.38)
-	var flight := 0.80
-	await _play(4.2, func(t: float) -> void:
-		var since := fmod(t, 1.15)
-		var at := hand
-		var turn := 0.0
-		if since > 0.35:
-			var air := since - 0.35
-			at.y += GRAVITY * 0.5 * air * (flight - air)
-			turn = TAU * 2.0 * air / flight
-		else:
-			at.y -= 0.10 * sin(since / 0.35 * PI)
-		chef.juggling[1] = Vector3(hand.x, minf(at.y, hand.y + 0.10), hand.z)
-		chef.juggling[0] = Vector3(0.30, 1.12 + 0.05 * sin(t * 3.0), 0.34)
-		chef.look = Vector2(-0.15, clampf((1.5 - at.y) * 0.5, -0.5, 0.2))
-		tool.global_position = chef.to_global(at + Vector3(0.0, 0.06, 0.03))
-		tool.rotation = Vector3(-turn, 0.0, 0.25))
+	for i in juggling.props.size():
+		props.append(prop.call())
+	chef.juggling_handles = juggling.handles
+	chef.start_gesture("juggle", 60.0)
+	var step := func(t: float) -> void:
+		for hand in 2:
+			chef.juggling[hand] = juggling.palm(hand, t)
+			chef.juggling_shape[hand] = ("grip" if juggling.handles else "hold") if juggling.holding(hand, t) else "open"
+		for i in props.size():
+			props[i].global_transform = Transform3D(chef.global_basis.orthonormalized()) * juggling.prop(i, t)
+			props[i].global_position = chef.to_global(juggling.prop(i, t).origin)
+		var high: Vector3 = juggling.highest(t - 0.06)
+		chef.look = chef.look.lerp(Vector2(clampf(high.x * 0.8, -0.3, 0.3), clampf((1.52 - high.y) * 0.55, -0.35, 0.10)), 0.12)
+	# From the front, then close to the hands, and from below
+	var cuts := [
+		[seconds * 0.42, func(t: float) -> Array: return [Vector3(0.75 - 0.10 * t, 1.58, 1.00), Vector3(-0.04, 1.42, -1.15), 40.0]],
+		[seconds * 0.70, func(t: float) -> Array: return [Vector3(-0.85 + 0.14 * t, 1.55, 0.0), Vector3(-0.04, 1.36, -0.90), 46.0]],
+		[seconds * 2.0, func(t: float) -> Array: return [Vector3(0.42 - 0.05 * t, 1.26, 0.06), Vector3(-0.05, 1.50, -1.15), 60.0]]
+	]
+	var at := [-1]
+	await _play(seconds, func(t: float) -> void:
+		step.call(t)
+		var now := 0
+		while t > cuts[now][0]:
+			now += 1
+		if now != at[0]:
+			at[0] = now
+			var film: Callable = cuts[now][1]
+			_mover = func(since: float, _delta: float) -> Array: return film.call(since)
+			_cut_to())
+	_mover = Callable()
 	chef.look = Vector2.ZERO
-
-func _song() -> void:
-	_front()
-	chef.hold(ModelLibrary.mesh("show", "Spatula"), true)
-	chef.start_gesture("sing", 20.0)
-	AudioManager.play("hum")
-	var words := Loc.line("chef.song").split("~")
-	for i in words.size():
-		GameManager.said.emit(null, words[i], 3.0)
-		if i == 1:
-			_shot(Vector3(-1.0, 1.55, 0.95), Vector3(0.0, 1.50, -1.15), 40.0, Vector3(0.12, 0.0, 0.0))
-		await _play(2.8)
-	AudioManager.stop("hum")
-	await _finish_show()
 
 func _joke() -> void:
 	_front()

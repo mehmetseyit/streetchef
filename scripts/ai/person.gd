@@ -217,6 +217,14 @@ func quiet_bubble(quiet: bool) -> void:
 		_bubble.visible = not quiet
 		_label.visible = not quiet
 
+## An outline around the body in the colour of their order card: this is who is talking.
+func spotlight(on: bool) -> void:
+	rig.outline(on, SLOT_COLORS[party.slot] if party and party.slot >= 0 else Color.WHITE)
+
+## The middle of the face, for speech bubbles.
+func face() -> Vector3:
+	return rig.face()
+
 ## A few words that float up, like emote() but longer to read.
 func bark(text: String, color: Color = Color.WHITE) -> void:
 	emote(text, 26, color)

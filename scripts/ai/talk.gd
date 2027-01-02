@@ -1,34 +1,41 @@
 extends Node
 ## Conversations with the people at the counter. What they talk about is in data/talks.json, the words in
-## locales/*/talk.json. The player picks one of three replies; how it is taken depends on what the
-## customer likes to hear. Trolls come to annoy the chef, and the guest book remembers everybody.
+## locales/*/talk.json. A conversation has a few rounds: they say something, the player picks one of three
+## replies, they answer that and carry the subject on. How a reply is taken depends on what the customer
+## likes to hear. Trolls come to annoy the chef, and the guest book remembers everybody.
 
 const GameData = preload("res://scripts/core/game_data.gd")
 ## How a reply changes someone's mood
 const CHARACTERS := {
-	"warm": {"kind": 0.22, "joke": 0.12, "gruff": -0.15},
-	"joker": {"kind": 0.08, "joke": 0.26, "gruff": 0.06},
-	"tough": {"kind": 0.02, "joke": 0.10, "gruff": 0.22},
-	"shy": {"kind": 0.26, "joke": 0.05, "gruff": -0.20},
-	"touchy": {"kind": 0.18, "joke": -0.10, "gruff": -0.25}
+	"warm": {"kind": 0.22, "joke": 0.12, "gruff": -0.15, "ask": 0.16},
+	"joker": {"kind": 0.08, "joke": 0.26, "gruff": 0.06, "ask": 0.10},
+	"tough": {"kind": 0.02, "joke": 0.10, "gruff": 0.22, "ask": 0.12},
+	"shy": {"kind": 0.26, "joke": 0.05, "gruff": -0.20, "ask": 0.20},
+	"touchy": {"kind": 0.18, "joke": -0.10, "gruff": -0.25, "ask": 0.14}
 }
-const REPLIES := ["kind", "joke", "gruff"]
-const PAUSE := [7.0, 14.0]          ## seconds between two conversations
-const THINKING := 14.0              ## seconds to answer
+const REPLIES := ["kind", "joke", "ask", "gruff", "treat"] ## every round offers three of these
+const ROUND_WEIGHT := 0.6           ## one reply counts for less than a whole conversation
+const PAUSE := [9.0, 16.0]          ## seconds between two conversations
+const THINKING := 16.0              ## seconds to answer
 const INSULT_EVERY := [6.0, 9.0]
 const CHAOS := 90.0                 ## seconds the police stay curious
 
 var crowd: Node3D
-var speaking: Node3D = null         ## who the chef is talking with
+var speaking: Node3D = null:        ## who the chef is talking with
+	set(who):
+		speaking = who
+		GameManager.talker = who
 var chaos: float = 0.0
 var _pause: float = 4.0
 var _insult: float = 0.0
 var _recent: Array = []             ## topics
 var _later: Array = []              ## [seconds, Callable]
 var _told: Dictionary = {}          ## party -> chats so far
+var _chat: int = 0                  ## counts conversations, so that nothing from an old one still happens
 
 func reset() -> void:
 	speaking = null
+	_chat += 1
 	chaos = 0.0
 	_pause = 4.0
 	_later.clear()
@@ -86,7 +93,7 @@ func _wants_to_talk(party: RefCounted) -> bool:
 ## Waiting costs patience, twice as fast in a hurry.
 func _wear_out(delta: float) -> void:
 	for party in crowd.counter:
-		if party == null or party.state != "order" or party.leader().is_walking():
+		if party == null or party.state != "order" or party.leader().is_walking() or party.leader() == speaking: # good company makes them forget the time
 			continue
 		var p: Node3D = party.leader()
 		var before: float = p.mood
@@ -112,7 +119,7 @@ func fitness(topic: Dictionary, p: Node3D) -> float:
 		elif who == p.age:
 			fits = 1.0
 		best = maxf(best, fits)
-	if best == 0.0 or p.role == "troll" and best < 20.0 or p.is_minor() != topic.has("replies"):
+	if best == 0.0 or p.role == "troll" and best < 20.0 or p.is_minor() != topic.has("young"):
 		return 0.0
 	if topic.has("when") and not topic["when"].has(float(GameManager.day_part)):
 		return 0.0
@@ -149,71 +156,128 @@ func pick_topic(p: Node3D) -> String:
 	return ""
 
 # --- a conversation -----------------------------------------------------------------------------------
+static func key(id: String, step: int, what: String) -> String:
+	return "talk.%s.%d.%s" % [id, step, what]
+
+static func rounds(id: String) -> int:
+	var count := 0
+	while Loc.texts(Loc.FALLBACK).has(key(id, count + 1, "say")):
+		count += 1
+	return count
+
+## The replies the player can choose from in one round.
+static func replies(id: String, step: int) -> Array:
+	return REPLIES.filter(func(reply: String) -> bool: return Loc.texts(Loc.FALLBACK).has(key(id, step, reply)))
+
+## Seconds needed to read a line without hurrying.
+static func reading_time(text: String) -> float:
+	return clampf(1.3 + 0.045 * text.length(), 2.2, 6.5)
+
 func _start(p: Node3D) -> void:
+	if not GameManager.choice.is_empty():
+		return
 	var id := pick_topic(p)
 	if id.is_empty():
 		_told[p.party] = 99
-		return
-	var replies: Array = GameData.table("talks")[id].get("replies", REPLIES)
-	var insulting: bool = p.role == "troll"
-	var name_key: String = p.party.ticket["title"]
-	var title := tr("talk_title.troll" if insulting else "talk_title." + p.character).format({"name": tr(name_key)})
-	if not GameManager.offer({"kind": "talk", "title": title, "seconds": 9.0 if insulting else THINKING, "options": replies.map(func(reply: String) -> String: return tr("talk.%s.%s" % [id, reply])),
-		"icons": replies, "pick": func(i: int) -> void: _reply(p, id, replies[i]), "ignored": _ignored.bind(p)}):
 		return
 	_recent.append(id)
 	if _recent.size() > 14:
 		_recent.pop_front()
 	_told[p.party] = _told.get(p.party, 0) + 1
+	_chat += 1
 	speaking = p
 	p.party.chatting = true
-	p.rig.start_gesture("", 0.0)
 	p.rig.look = Vector2.ZERO
-	p.rig.talking = true
 	p.rig.sour = 0.0
-	after(3.5, func() -> void: if is_instance_valid(p): p.rig.talking = false)
-	GameManager.said.emit(p, tr("talk.%s.say" % id), 9.0 if insulting else THINKING)
+	p.spotlight(true)
+	if p.role != "troll": # a small wave: it is me who is talking
+		p.rig.start_gesture("wave", 1.6)
+	_say(p, id, 1)
+
+## Carries on with this conversation later, unless it has ended by then.
+func _next(seconds: float, what: Callable) -> void:
+	var now := _chat
+	after(seconds, func() -> void: if now == _chat: what.call())
+
+func _speak(p: Node3D, text: String, seconds: float) -> void:
+	GameManager.said.emit(p, text, seconds)
+	p.rig.talking = true
+	_next(minf(seconds, reading_time(text)) - 0.4, func() -> void: if is_instance_valid(p): p.rig.talking = false)
+
+func _say(p: Node3D, id: String, step: int) -> void:
+	if not is_instance_valid(p) or p.party.state != "order":
+		_finish(p)
+		return
+	var insulting: bool = p.role == "troll"
+	var answers := replies(id, step)
+	var title := tr("talk_title.troll" if insulting else "talk_title." + p.character).format({"name": "%d  %s" % [p.party.slot + 1, tr(p.party.ticket["title"])]})
+	var seconds := 10.0 if insulting else THINKING
+	if not GameManager.offer({"kind": "talk", "title": title, "color": p.SLOT_COLORS[p.party.slot], "seconds": seconds, "icons": answers,
+		"options": answers.map(func(reply: String) -> String: return tr(key(id, step, reply))),
+		"pick": func(i: int) -> void: _reply(p, id, step, answers[i]), "ignored": _ignored.bind(p)}):
+		_finish(p)
+		return
+	_speak(p, tr(key(id, step, "say")), seconds)
 	if insulting:
-		GameManager.temper.annoy(0.22)
+		GameManager.temper.annoy(0.22 if step == 1 else 0.10)
 		if p.rig.gesture.is_empty() and randf() < 0.5:
 			p.rig.start_gesture("point", 2.0)
 
 func _ignored(p: Node3D) -> void:
-	_finish(p)
-	if is_instance_valid(p) and p.role == "troll":
+	if not is_instance_valid(p) or p.party.state != "order":
+		_finish(p)
+	elif p.role == "troll":
+		_finish(p)
 		GameManager.temper.annoy(0.10)
+	else:
+		_part(p, "talk.quiet")
+
+## They leave it at that, with a few words.
+func _part(p: Node3D, prefix: String) -> void:
+	_chat += 1
+	GameManager.forget_choice("talk")
+	GameManager.said.emit(null, "", 0.0)
+	var text := Loc.line(prefix)
+	_speak(p, text, 2.4)
+	_next(2.4, _finish.bind(p))
 
 func _finish(p: Node3D) -> void:
+	_chat += 1
 	_pause = randf_range(PAUSE[0], PAUSE[1])
-	if speaking == p:
+	if speaking == p or not is_instance_valid(speaking):
 		speaking = null
 	if is_instance_valid(p):
 		GameManager.said.emit(p, "", 0.0)
 		p.rig.talking = false
+		p.spotlight(false)
 		if p.party.state != "show":
 			p.party.chatting = false
 
-func _reply(p: Node3D, id: String, reply: String) -> void:
-	GameManager.said.emit(null, tr("talk.%s.%s" % [id, reply]), 3.0)
-	GameManager.temper.chats += 1
+func _reply(p: Node3D, id: String, step: int, reply: String) -> void:
+	var words := tr(key(id, step, reply))
+	var seconds := clampf(0.9 + 0.022 * words.length(), 1.5, 2.8) # they have just read it on the button
+	GameManager.said.emit(null, words, seconds + 1.2)
+	if step == 1:
+		GameManager.temper.chats += 1
 	if not is_instance_valid(p):
-		speaking = null
+		_finish(p)
 		return
 	GameManager.said.emit(p, "", 0.0)
 	p.rig.talking = false
-	after(1.5, _react.bind(p, id, reply))
+	_next(seconds, _react.bind(p, id, step, reply))
 
-func _react(p: Node3D, id: String, reply: String) -> void:
+func _react(p: Node3D, id: String, step: int, reply: String) -> void:
 	if not is_instance_valid(p) or p.party.state != "order":
 		_finish(p)
 		return
-	GameManager.said.emit(p, tr("talk.%s.%s_re" % [id, reply]), 3.6)
-	p.rig.talking = true
+	var words := tr(key(id, step, reply + "_re"))
+	var seconds := reading_time(words)
+	_speak(p, words, seconds)
 	if p.role == "troll":
 		_troll_reacts(p, reply)
 	else:
 		_customer_reacts(p, id, reply)
-	after(3.6, _finish.bind(p))
+	_next(seconds, _say.bind(p, id, step + 1) if step < rounds(id) else _finish.bind(p))
 
 func _customer_reacts(p: Node3D, id: String, reply: String) -> void:
 	var temper: Node = GameManager.temper
@@ -226,15 +290,15 @@ func _customer_reacts(p: Node3D, id: String, reply: String) -> void:
 		liked = maxf(liked, 0.18)
 	if p.need == "company":
 		liked += 0.06
-	p.mood = clampf(p.mood + liked, 0.05, 1.0)
+	p.mood = clampf(p.mood + liked * (1.0 if reply == "treat" else ROUND_WEIGHT), 0.05, 1.0)
 	p.party.ticket["mood"] = p.mood
 	GameManager.tickets_changed.emit()
 	match reply:
-		"kind": temper.feel(0.04)
-		"joke": temper.feel(0.05 if liked > 0.0 else -0.02)
+		"kind", "ask": temper.feel(0.03)
+		"joke": temper.feel(0.04 if liked > 0.0 else -0.02)
 		"gruff": # lets off steam, whatever they think of it
-			temper.annoy(-0.08)
-			temper.feel(0.0 if liked > 0.0 else -0.04)
+			temper.annoy(-0.06)
+			temper.feel(0.0 if liked > 0.0 else -0.03)
 		"treat":
 			p.party.ticket["treat"] = true
 			GameManager.tickets_changed.emit()
@@ -242,8 +306,7 @@ func _customer_reacts(p: Node3D, id: String, reply: String) -> void:
 			temper.feel(0.15)
 			p.bark(Loc.line("bark.treat"), Color("#D8F5C8"))
 	if reply == "joke" and liked > 0.0:
-		p.rig.talking = false
-		p.rig.laugh(2.4)
+		p.rig.laugh(1.6)
 	elif p.role == "fan":
 		p.emote(["😍", "🥰", "❤️"].pick_random())
 	else:
@@ -253,18 +316,19 @@ func _customer_reacts(p: Node3D, id: String, reply: String) -> void:
 	var guest: Dictionary = GameManager.guests.remember(p)
 	guest["topics"][id] = reply
 	guest["hearts"] = clampi(guest["hearts"] + (1 if liked > 0.0 else -1), -5, 5)
-	GameManager.guests.mark(p, reply)
+	if reply in ["kind", "gruff"]:
+		GameManager.guests.mark(p, reply)
 
 func _troll_reacts(p: Node3D, reply: String) -> void:
 	var temper: Node = GameManager.temper
 	match reply:
-		"kind": temper.annoy(0.04)
+		"kind", "ask": temper.annoy(0.03)
 		"joke": # the street laughs with the chef
 			temper.annoy(-0.12)
 			temper.feel(0.05)
 			crowd.social.applaud("laugh", p.position, 6.0)
 			p.rig.sour = 1.0
-			p.mood -= 0.25
+			p.mood -= 0.18
 			if p.mood < 0.2:
 				after(3.8, give_up.bind(p))
 		"gruff":
@@ -281,12 +345,20 @@ func give_up(p: Node3D) -> void:
 		p.rig.sour = 0.0
 		p.emote("🥱")
 		_told[p.party] = 99
+		if speaking == p:
+			_finish(p)
 		GameManager.tickets_changed.emit()
 
 # --- what happened to them ----------------------------------------------------------------------------
 func served(party: RefCounted, result: Dictionary) -> void:
 	var p: Node3D = party.leader()
 	_told.erase(party)
+	if speaking == p: # the food comes first
+		if p.role == "troll":
+			GameManager.forget_choice("talk")
+			_finish(p)
+		else:
+			_part(p, "talk.served")
 	if p.role == "troll":
 		if result["quality"] in ["golden", "well_done"]:
 			p.bark(Loc.line("bark.troll_done"))

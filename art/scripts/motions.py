@@ -1,7 +1,7 @@
 """Turns motion capture into short loops for our people. Plain Python with numpy:
 
   PEOPLE_CACHE=... python3 -I motions.py FOLDER_WITH_100STYLE FOLDER_WITH_CMU
-  PEOPLE_CACHE=... python3 -I motions.py acts FOLDER_WITH_CMU      (only the single actions in ACTS, added to the rest)
+  PEOPLE_CACHE=... python3 -I motions.py acts FOLDER_WITH_CMU      (only the single actions, dances and the strut, added to the rest)
 
 Writes art/source/motions.json + .bin, which tools/pack_people.gd puts into the game. Sources and licences: art/source/CREDITS.md."""
 import os; os.environ["OPENBLAS_NUM_THREADS"] = "1"
@@ -107,8 +107,31 @@ def stand(path, names, a, b, long, fps=15, loop=True, still=True):
 
 # Single actions: recording, first and last second, and the second of the throw or kick itself (None: no such moment)
 ACTS = {"throw": ("111_33", 5.65, 7.9, 6.70), "kick": ("74_05", .75, 2.6, 1.42), "duck": ("77_09", 1.25, 3.4, None), "bow": ("113_02", .5, 3.9, None), "upset": ("79_74", 1.9, 6.4, None),
-        "get_up": ("140_08", 2.5, 7.1, None), "drum": ("80_13", 1.0, 7.6, None), "chicken": ("143_34", .6, 6.2, None)}
-LOOPS = ("drum", "chicken", "upset")
+        "get_up": ("140_08", 2.5, 7.1, None), "drum": ("80_13", 1.0, 7.6, None)}
+LOOPS = ("drum", "upset")
+# Group dances: beats per minute, and the parts that follow each other: recording, second of the first beat, beats, other way round?
+DANCES = {"dance_street": (131.0, [("85_03", 5.52, 12, 0), ("85_03", 5.52, 10.4, 1)]), "dance_bolly": (85.5, [("94_10", 2.46, 20, 0)]), "dance_pop": (121.0, [("94_01", 12.04, 24, 0)]),
+          "dance_swing": (198.0, [("94_04", 3.33, 40, 0)])}
+STRUT = ("131_03", 1.1, 9.2)        # from the cart to the dance floor; here the hips carry the way he goes
+WALK_COOL = ("91_12", 0, 40)
+WANDER = .75                        # leg lengths a dancer may stray from their place
+def mirror(Q, hip):
+    """The same movement with left and right swapped."""
+    other = [BONES.index(b[:-1] + ("R" if b.endswith("_L") else "L")) if b[-2:] in ("_L", "_R") else i for i, b in enumerate(BONES)]; return Q[:, other] * [1, -1, -1, 1], hip * [-1, 1, 1]
+def dance(cmu, bpm, parts, fade=.36, fps=30):
+    """Parts of recordings cut on the beat and blended into each other."""
+    beat = 60 / bpm; T = sum(p[2] for p in parts) * beat; n = int(round(T * fps)); Q = hip = None; begin = 0
+    for file, first, beats, turned in parts:
+        c = Clip(os.path.join(cmu, file + ".bvh"), NCMU, 120); a, b = int(first * c.fps), int((first + beats * beat) * c.fps); q, h = c.cut(0, c.n, np.median(c.face[a:b]))
+        if turned: q, h = mirror(q, h)
+        at = np.clip(((np.arange(n) / fps - begin + first) * c.fps).round().astype(int), 0, c.n - 1); q, h = q[at], h[at]; step = np.diff(h, axis=0, prepend=h[:1]) * [1, 0, 1] + h * [0, 1, 0]
+        if Q is None: Q, hip = q, step
+        else: w = np.clip((np.arange(n) / fps - begin) / fade + .5, 0, 1); w = w * w * (3 - 2 * w); Q = slerp(Q, q, w[:, None, None]); hip = hip + (step - hip) * w[:, None]
+        begin += beats * beat
+    hip[:, [0, 2]] = np.cumsum(hip[:, [0, 2]], 0); way = hip[:, [0, 2]]; way = way - (way.max(0) + way.min(0)) / 2; slow = smooth(way, 2 * fps + 1); hip[:, [0, 2]] = way - slow + WANDER * np.tanh(slow / WANDER)
+    return same_side(Q), hip, (n - 1) / fps, 0.0, beat
+def strut(path, a, b):
+    c = Clip(path, NCMU, 30); s, e = int(a * c.fps), min(int(b * c.fps), c.n - 2); way = c.hip[e] - c.hip[s]; Q, hip = c.cut(s, e + 1, math.atan2(way[0], way[2])); hip[:, [0, 2]] -= hip[0, [0, 2]]; return Q, hip, (len(Q) - 1) / c.fps, 0.0, float(hip[-1, 2])
 def act(path, a, b, moment, loop):
     c = Clip(path, NCMU, 30); s, e = int(a * c.fps), min(int(b * c.fps), c.n - 2); Q, hip = c.cut(s, e + 1, np.median(c.face[s:e]))
     hip[:, [0, 2]] -= hip[int((moment - a) * c.fps) if moment else 0, [0, 2]]
@@ -125,16 +148,17 @@ if __name__ == "__main__":
            "eat_a": ("79_15", 10, 1), "eat_b": ("80_24", 10, 1), "happy_a": ("80_43", 6, 1), "happy_b": ("79_69", 6, 1), "film": ("79_78", 9, 1), "flex": ("79_94", 8, 1), "dance_twist": ("141_12", 8, 1), "dance_macarena": ("143_35", 12, 1), "dance_charleston": ("93_03", 7, 1), "phone_a": ("79_80", 10, 1), "stretch": ("141_13", 7, 0), "sad": ("79_71", 8, 1)}
     if not only_acts: jobs += [(n, os.path.join(cmu, f + ".bvh"), "loop" if l else "once", 0, s) for n, (f, s, l) in CMU.items()]
     jobs += [(n, os.path.join(cmu, ACTS[n][0] + ".bvh"), "act", ACTS[n][1], ACTS[n][2]) for n in ACTS]
+    jobs += [(n, cmu, "dance", 0, 0) for n in DANCES] + [("strut", os.path.join(cmu, STRUT[0] + ".bvh"), "strut", *STRUT[1:]), ("walk_cool", os.path.join(cmu, WALK_COOL[0] + ".bvh"), "cool", *WALK_COOL[1:])]; ours = [j[0] for j in jobs if j[2] in ("act", "dance", "strut", "cool")] + ["chicken"]
     from multiprocessing import get_context
     def run(j):
         n, p, kind, a, b = j
-        try: return n, kind, act(p, a, b, ACTS[n][3], n in LOOPS) if kind == "act" else (walk(p, N100, a, b) if kind == "walk" else stand(p, N100, a, b, 10) if kind == "idle" else stand(p, NCMU, 0, 0, b, 15, kind == "loop"))
+        try: return n, kind, dance(p, *DANCES[n]) if kind == "dance" else strut(p, a, b) if kind == "strut" else walk(p, NCMU, a * 60, b * 60, 2) if kind == "cool" else act(p, a, b, ACTS[n][3], n in LOOPS) if kind == "act" else (walk(p, N100, a, b) if kind == "walk" else stand(p, N100, a, b, 10) if kind == "idle" else stand(p, NCMU, 0, 0, b, 15, kind == "loop"))
         except Exception as e: return n, kind, repr(e)
     index, blob = {}, bytearray()
     if only_acts: # the others stay as they are; whatever was here of these actions is replaced
         old = json.load(open(OUT + ".json")); data = open(OUT + ".bin", "rb").read(); old.pop("_bones")
         for n in old:
-            if n in ACTS: continue
+            if n in ours: continue
             index[n] = dict(old[n])
             for k in ("turns", "hips"): at, size = old[n][k][1:]; index[n][k] = ["f", len(blob), size]; blob.extend(data[at:at + size * 4])
     with get_context("fork").Pool(6) as pool:
@@ -143,5 +167,5 @@ if __name__ == "__main__":
             Q, hip, T, speed, note = r
             for b, d in STRAIGHTEN.get(n, ()): straighten(Q, b, d)
             def put(a): a = np.ascontiguousarray(a, np.float32); e = ["f", len(blob), int(a.size)]; blob.extend(a.tobytes()); return e
-            index[n] = {"turns": put(Q), "hips": put(hip), "frames": len(Q), "length": T, "speed": speed, "loop": n in LOOPS if kind == "act" else kind != "once", **({"moment": note} if kind == "act" else {})}; print("[motions] %-22s %5.2fs speed %.2f  hips %.2f..%.2f  sway %.2f  note %.3f" % (n, T, speed, hip[:, 1].min(), hip[:, 1].max(), np.abs(hip[:, [0, 2]]).max(), note))
+            index[n] = {"turns": put(Q), "hips": put(hip), "frames": len(Q), "length": T, "speed": speed, "loop": n in LOOPS if kind == "act" else not kind in ("once", "dance", "strut"), **({"moment": note} if kind == "act" else {"beat": note} if kind == "dance" else {"travel": note} if kind == "strut" else {})}; print("[motions] %-22s %5.2fs speed %.2f  hips %.2f..%.2f  sway %.2f  note %.3f" % (n, T, speed, hip[:, 1].min(), hip[:, 1].max(), np.abs(hip[:, [0, 2]]).max(), note))
     index["_bones"] = {"names": BONES}; open(OUT + ".bin", "wb").write(blob); json.dump(index, open(OUT + ".json", "w")); print("[motions] %d clips, %.1f MB" % (len(index) - 1, len(blob) / 1e6))
