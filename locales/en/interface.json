@@ -13,6 +13,7 @@
 	"settings.music": "Music Volume",
 	"settings.sfx": "Sound Effects Volume",
 	"settings.mouse": "Mouse Sensitivity",
+	"settings.fullscreen": "Fullscreen [F11]",
 	"settings.done": "✓ Done",
 	"hud.money": "💰 Cash: ${amount}",
 	"hud.day": "Day {day}  |  {event}",

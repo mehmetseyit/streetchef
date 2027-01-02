@@ -232,9 +232,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -210.0
-offset_top = -200.0
+offset_top = -222.0
 offset_right = 210.0
-offset_bottom = 200.0
+offset_bottom = 222.0
 
 [node name="VBox" type="VBoxContainer" parent="HUD/OptionsPanel"]
 layout_mode = 1
@@ -287,6 +287,10 @@ min_value = 25.0
 max_value = 200.0
 value = 100.0
 
+[node name="FullscreenCheck" type="CheckButton" parent="HUD/OptionsPanel/VBox"]
+layout_mode = 2
+text = "settings.fullscreen"
+
 [node name="BtnCloseOptions" type="Button" parent="HUD/OptionsPanel/VBox"]
 layout_mode = 2
 text = "settings.done"
@@ -302,5 +306,6 @@ text = "settings.done"
 [connection signal="value_changed" from="HUD/OptionsPanel/VBox/MusicSlider" to="HUD" method="_on_music_slider_changed"]
 [connection signal="value_changed" from="HUD/OptionsPanel/VBox/SFXSlider" to="HUD" method="_on_sfx_slider_changed"]
 [connection signal="value_changed" from="HUD/OptionsPanel/VBox/SensSlider" to="HUD" method="_on_sens_slider_changed"]
+[connection signal="toggled" from="HUD/OptionsPanel/VBox/FullscreenCheck" to="HUD" method="_on_fullscreen_toggled"]
 [connection signal="pressed" from="HUD/OptionsPanel/VBox/BtnCloseOptions" to="HUD" method="_on_btn_close_options_pressed"]
 [connection signal="item_selected" from="HUD/OptionsPanel/VBox/LanguagePicker" to="HUD" method="_on_language_selected"]

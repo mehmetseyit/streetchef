@@ -44,7 +44,7 @@ func setup(the_crowd: Node3D, the_station: Node3D, the_player: Node3D) -> void:
 	GameManager.temper.grumbled.connect(_on_grumbled)
 
 func _input(event: InputEvent) -> void:
-	if GameManager.show_running and (event is InputEventMouseButton and event.pressed or event.is_action_pressed("cancel") or event.is_action_pressed("ui_accept")):
+	if GameManager.show_running and (event is InputEventMouseButton and event.pressed or event.is_action_pressed("cancel") or event.is_action_pressed("ui_accept", false, true)):
 		_skip = true
 		get_viewport().set_input_as_handled()
 

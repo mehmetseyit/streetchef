@@ -13,6 +13,7 @@
 	"settings.music": "Müzik Sesi",
 	"settings.sfx": "Efekt Sesi",
 	"settings.mouse": "Fare Hassasiyeti",
+	"settings.fullscreen": "Tam Ekran [F11]",
 	"settings.done": "✓ Tamam",
 	"hud.money": "💰 Kasa: ${amount}",
 	"hud.day": "Gün {day}  |  {event}",

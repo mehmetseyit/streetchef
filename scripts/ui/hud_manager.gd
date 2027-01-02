@@ -100,6 +100,8 @@ func _setup_settings_panel() -> void:
 	$OptionsPanel/VBox/MusicSlider.set_value_no_signal(Settings.values["music"])
 	$OptionsPanel/VBox/SFXSlider.set_value_no_signal(Settings.values["sfx"])
 	$OptionsPanel/VBox/SensSlider.set_value_no_signal(Settings.values["mouse"])
+	$OptionsPanel/VBox/FullscreenCheck.set_pressed_no_signal(Settings.values["fullscreen"])
+	Settings.fullscreen_changed.connect($OptionsPanel/VBox/FullscreenCheck.set_pressed_no_signal)
 
 func _apply_cozy_theme() -> void:
 	var panel_sb := StyleBoxFlat.new()
@@ -440,6 +442,9 @@ func _on_sfx_slider_changed(value: float) -> void:
 
 func _on_sens_slider_changed(value: float) -> void:
 	Settings.change("mouse", value)
+
+func _on_fullscreen_toggled(on: bool) -> void:
+	Settings.change("fullscreen", on)
 
 func _on_language_selected(index: int) -> void:
 	Settings.change("language", $OptionsPanel/VBox/LanguagePicker.get_item_metadata(index))
